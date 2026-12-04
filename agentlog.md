@@ -2367,3 +2367,11 @@ updateBoard(board: CubeGrid): void {
 - `modular-surface.vue`: F's three edges glued into the modular surface in four interpolated stages — flat, wrap (T, left/right edges meet), fold the bottom arc (S, x ↔ −x, k = e^(−s/0.30) so the fold stays in a band), pull the cusp into a horn. One mapping `surfacePoint(x, s, t)` carries every vertex, so no stage cross-fades between unrelated shapes. Right column: the area ledger χ = −1/6, Area = π/3, and the hand-checkable bottom arc length ln√3 ≈ 0.5493 (the arc is traversed twice on the surface, so it is not a closed geodesic of length ln 3).
 - The 3-D embedding is labelled 示意 throughout: Hilbert's theorem forbids an isometric embedding of a constant −1 surface, the cone angles are not drawn (only named in the ledger), the horn is truncated and the cusp's shrinking is illustrative.
 - Checked with a headless-Chrome screenshot pass at 960×640 for both pages and all four stages, plus a same-origin iframe measuring `scrollWidth` (960 on both, no overflow) and a scripted click on 跑到底 to confirm the trajectory and readouts.
+
+## 2026-12-04 twist-band.vue: the paper band, twistable
+
+- `app/views/twist-band.vue`: a band over a circle, φ = k·u/2, k from 1 to 12 on a slider. The two sides are coloured separately so the odd/even difference is seen rather than read: for odd k the same side walks around into the other one. A dot travels one full turn and reports whether it lands on the same side — that is cos kπ, i.e. (−1)^k.
+- "沿中线剪一刀" rebuilds the geometry topologically instead of faking a morph: even k gives two half-width bands separated; odd k gives one band of twice the length (u on [0,4π]) with a slowly growing radius so it does not self-intersect.
+- The stand-in label is permanent: the paper band is not the fibre bundle over the modular surface; it asserts only that the twist count decides whether a second side exists.
+- `router.ts`: `/documents/twist-band`.
+- Verified: eslint clean, `vite build` to a temp outDir, headless screenshots at 960×640 (WebGL needs `--enable-unsafe-swiftshader` in headless).

@@ -200,6 +200,11 @@ export const routes = [
 		name: "Modular Surface",
 		component: () => import(/* webpackChunkName: "modular-surface", */ "./views/modular-surface.vue"),
 	},
+	{
+		path: "/documents/twist-band",
+		name: "Twist Band",
+		component: () => import(/* webpackChunkName: "twist-band", */ "./views/twist-band.vue"),
+	},
 ];
 
 

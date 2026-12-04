@@ -206,6 +206,11 @@ export const routes = [
 		component: () => import(/* webpackChunkName: "twist-band", */ "./views/twist-band.vue"),
 	},
 	{
+		path: "/documents/golden-line",
+		name: "Golden Line",
+		component: () => import(/* webpackChunkName: "golden-line", */ "./views/golden-line.vue"),
+	},
+	{
 		path: "/documents/drum-modes",
 		name: "Drum Modes",
 		component: () => import(/* webpackChunkName: "drum-modes", */ "./views/drum-modes.vue"),

@@ -2352,3 +2352,9 @@ updateBoard(board: CubeGrid): void {
   - `app/inc/midiseq2.ts` is the typed entry point (`midiseq2ToMidi`, `isMidiseq2Name`). The grammar's action code does the whole decode; `@measure` / `@tick` land on events as `measureIndex` / `tickInMeasure` and are never encoded into MIDI bytes.
   - The `.midiseq2.txt` branch is checked **before** the plain `.txt` (MidiText) branch, since a midiseq2 file matches both patterns.
 - Verified: round-tripped `footages/af69b22800afd3a29ee2ca957bf4a305.mid` through intelli-piano's `midiToMidiseq2`, then decoded with the vendored ESM parser — note-on/note-off multiset at absolute ticks matched the source exactly (2626 events, 1313 noteOns, ticksPerBeat 480). Bundle check confirmed the parser tables ship in `midi-player-*.js` with no `require("fs")` / `process.argv` leakage. `yarn lint` 0 errors (12 pre-existing warnings) and `yarn build` passed.
+
+## 2026-12-04 automorphic-forms figure routes
+
+- `router.ts`: two `/documents/*` routes for the automorphic-forms blog (act 1 of the series), `euclid-bounce` and `modular-surface`, so the klblog post can embed them with `<iframe src="/klstudio/embed.html#/documents/<name>">`.
+- `views/euclid-bounce.vue`, `views/modular-surface.vue`: placeholders that name the figure they will become; both render a centred caption and nothing else yet.
+- Resolved a `git stash` pop conflict in `router.ts` left over from `feature/rubiks`: the stash carried the two new routes on top of the rubiks branch's `rubik-puzzles` / `rubik-samples` entries, whose views do not exist on `develop`. Kept only the two automorphic routes.

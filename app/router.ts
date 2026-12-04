@@ -190,6 +190,16 @@ export const routes = [
 		name: "Complex Function Plot",
 		component: () => import(/* webpackChunkName: "complex-function", */ "./views/complex-function.vue"),
 	},
+	{
+		path: "/documents/euclid-bounce",
+		name: "Euclid Bounce",
+		component: () => import(/* webpackChunkName: "euclid-bounce", */ "./views/euclid-bounce.vue"),
+	},
+	{
+		path: "/documents/modular-surface",
+		name: "Modular Surface",
+		component: () => import(/* webpackChunkName: "modular-surface", */ "./views/modular-surface.vue"),
+	},
 ];
 
 

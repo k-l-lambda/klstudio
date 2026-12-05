@@ -453,7 +453,7 @@
 				drawVee(zPx, zPy, SEG_LEN, ANG1, ANG2, BLUE);
 
 				// 夹角弧
-				const arcR = 0.40 * sx;
+				const arcR = 22;
 				ctx.beginPath();
 				ctx.arc(zPx, zPy, arcR, -ANG2, -ANG1);
 				ctx.strokeStyle = INK;
@@ -462,8 +462,7 @@
 
 				if (imgLen * sx > 12) {
 					ctx.beginPath();
-					ctx.arc(gPx, gPy, arcR * Math.min(1.6, this.scale * 2.2),
-						-(ANG2 + rot), -(ANG1 + rot));
+					ctx.arc(gPx, gPy, arcR, -(ANG2 + rot), -(ANG1 + rot));
 					ctx.strokeStyle = ORANGE;
 					ctx.lineWidth = 1.1;
 					ctx.stroke();
@@ -493,7 +492,8 @@
 				// 长度读数
 				ctx.font = "11.5px 'Noto Sans CJK SC', sans-serif";
 				ctx.fillStyle = "#5a6068";
-				ctx.fillText(`×${this.scale.toFixed(3)}`, zPx + 8, zPy + 16);
+				ctx.textBaseline = "top";
+				ctx.fillText(`×${this.scale.toFixed(3)}`, zPx + 10, zPy + 14);
 
 				if (imgLen * sx <= 3)
 					ctx.fillText(`（像缩到 ${(imgLen * 100).toFixed(1)}% 不可见）`,

@@ -11,7 +11,7 @@
 
 			<div class="disclaimer">
 				<strong>精确</strong>
-				圆盘用的<b>真实半径</b> $|q| = e^{-2\pi y}$，没有做对数放大。所以 $y$ 一大，圆缩到看不见——
+				圆盘用的<b>真实半径</b> |q| = e^(−2πy)，没有做对数放大。所以 y 一大，圆缩到看不见——
 				那不是画错，那正是"往上爬一点点就扑向圆心"。
 			</div>
 
@@ -22,18 +22,18 @@
 			<h2>竖条卷成圆盘</h2>
 
 			<p class="lead">
-				$q = e^{2\pi i z}$，所以 $|q| = e^{-2\pi y}$、$\arg q = 2\pi x$。
-				横行一个单位，$q$ 绕原点转一圈；上爬一个单位，$|q|$ 乘上
+				q = e^(2πiz)，所以 |q| = e^(−2πy)、arg q = 2πx。
+				横行一个单位，q 绕原点转一圈；上爬一个单位，|q| 乘上
 				<span class="mono">{{ decay.toFixed(5) }}</span>。
 			</p>
 
 			<div class="verdict">
 				<div class="row">
-					<span class="k">$z$</span>
+					<span class="k">z</span>
 					<span class="v">{{ zx.toFixed(3) }} + {{ zy.toFixed(3) }}i</span>
 				</div>
 				<div class="row hl">
-					<span class="k">$|q|$</span>
+					<span class="k">|q|</span>
 					<span class="v">{{ absQ.toExponential(3) }}</span>
 				</div>
 				<div class="row">
@@ -43,7 +43,7 @@
 			</div>
 
 			<label class="scrub">
-				<span class="scrub-label">高度 $y$ = {{ zy.toFixed(2) }}</span>
+				<span class="scrub-label">高度 y = {{ zy.toFixed(2) }}</span>
 				<input
 					type="range"
 					min="0.02"
@@ -55,42 +55,42 @@
 			</label>
 
 			<div class="logbar">
-				<div class="logbar-label">$|q|$ 的对数位置</div>
+				<div class="logbar-label">|q| 的对数位置</div>
 				<div class="logbar-track">
 					<span class="tick t1"></span>
 					<span class="tick t0"></span>
 					<span class="mark" :style="{left: logPos + '%'}"></span>
 				</div>
 				<div class="logbar-scale">
-					<span>$e^{-2\pi}$</span>
-					<span>$e^{-6\pi}$</span>
+					<span>e^(−2π)</span>
+					<span>e^(−6π)</span>
 				</div>
 			</div>
 
 			<dl class="readout">
 				<dt>横向为什么会粘起来</dt>
 				<dd>
-					$x = -\tfrac12$ 和 $x = +\tfrac12$ 是同一个点（相差一个平移 $T$），
+					x = −1/2 和 x = +1/2 是同一个点（相差一个平移 T），
 					所以在圆盘上它们是同一个角度。
 				</dd>
 
 				<dt>尖点在哪</dt>
 				<dd>
-					$y \to \infty$ 对应 $q \to 0$——圆盘原点。
-					所以"在尖点全纯"不是一句关于极限的话，而是"在 $q=0$ 处可以补成全纯"。
+					y → ∞ 对应 q → 0——圆盘原点。
+					所以"在尖点全纯"不是一句关于极限的话，而是"在 q=0 处可以补成全纯"。
 				</dd>
 
 				<dt>为什么用这个坐标</dt>
 				<dd class="muted">
-					漏斗的每个横截面都是圆（$T$ 在商空间里是恒等），圆上的函数只能按
-					$e^{2\pi i n x}$ 分解。$q$ 只是把这件事写成了幂级数。
+					漏斗的每个横截面都是圆（T 在商空间里是恒等），圆上的函数只能按
+					e^(2πinx) 分解。q 只是把这件事写成了幂级数。
 				</dd>
 			</dl>
 
 			<p class="aside">
-				把 $y$ 从 $0.02$ 拖到 $3$：圆盘里的圆会以指数速度塌进圆心。$y=1$ 时半径只剩
-				$0.00187$，$y=2$ 时是 $3\times10^{-6}$——远远小于一个像素。
-				<b>逼近尖点这件事在圆盘里快得离谱</b>，这解释了为什么 $q$ 展开收敛得那么好。
+				把 y 从 0.02 拖到 3：圆盘里的圆会以指数速度塌进圆心。y=1 时半径只剩
+				0.00187，y=2 时是 3×10⁻⁶——远远小于一个像素。
+				<b>逼近尖点这件事在圆盘里快得离谱</b>，这解释了为什么 q 展开收敛得那么好。
 			</p>
 		</aside>
 	</div>

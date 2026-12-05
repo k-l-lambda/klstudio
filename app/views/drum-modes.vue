@@ -5,7 +5,7 @@
 
 			<div class="disclaimer">
 				<strong>数值精确</strong>
-				这是一面<b>平直圆鼓</b>（半径 1 的圆盘，边界固定）。频率取自 $\lambda_{m,n}=j_{m,n}^2$——Bessel 零点平方，可以逐个核对。它演示的是 Kac 的问题本身，不是模曲面。模曲面的度量在三维里画不出来。
+				这是一面<b>平直圆鼓</b>（半径 1 的圆盘，边界固定）。频率取自 λ(m,n) = j(m,n)²——Bessel 零点平方，可以逐个核对。它演示的是 Kac 的问题本身，不是模曲面。模曲面的度量在三维里画不出来。
 			</div>
 
 			<div class="hint">点击盘面任意处敲击 · 单击某个模式单独试听</div>
@@ -75,7 +75,7 @@
 			</dl>
 
 			<p class="aside">
-				这里的"频率比"取自双曲圆盘上 Dirichlet 问题的前 12 个特征值，全部按最低者归一化。注意相邻比值并不成交整数倍——<b>双曲的鼓不是谐波列</b>，这正是它和一根弦的关键区别。
+				这里的"频率比"就是半径 1 的圆盘上 Dirichlet 问题的前 12 个特征值，全部按最低者归一化。注意相邻比值并不成交整数倍（1.00, 2.54, 4.56, 5.27…）——<b>圆鼓不是谐波列</b>，这正是它和一根弦的关键区别。
 			</p>
 		</aside>
 	</div>
@@ -418,7 +418,7 @@
 
 				ctx.fillStyle = "#9aa0a6";
 				ctx.font = "11.5px 'Noto Sans CJK SC', sans-serif";
-				ctx.fillText("边界固定（Dirichlet）· 蓝 = 正向位移，橙 = 反向", cx, cy + Rmax + 44);
+				ctx.fillText("边界固定 · 蓝 = 正向，橙 = 反向", cx, cy + Rmax + 44);
 			},
 
 			animateStrike (dur) {

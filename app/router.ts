@@ -206,6 +206,11 @@ export const routes = [
 		component: () => import(/* webpackChunkName: "twist-band", */ "./views/twist-band.vue"),
 	},
 	{
+		path: "/documents/fourier-disk",
+		name: "Fourier Disk",
+		component: () => import(/* webpackChunkName: "fourier-disk", */ "./views/fourier-disk.vue"),
+	},
+	{
 		path: "/documents/ampliwist",
 		name: "Ampliwist",
 		component: () => import(/* webpackChunkName: "ampliwist", */ "./views/ampliwist.vue"),

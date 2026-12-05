@@ -205,6 +205,31 @@ export const routes = [
 		name: "Twist Band",
 		component: () => import(/* webpackChunkName: "twist-band", */ "./views/twist-band.vue"),
 	},
+	{
+		path: "/documents/cone-holonomy",
+		name: "Cone Holonomy",
+		component: () => import(/* webpackChunkName: "cone-holonomy", */ "./views/cone-holonomy.vue"),
+	},
+	{
+		path: "/documents/fourier-disk",
+		name: "Fourier Disk",
+		component: () => import(/* webpackChunkName: "fourier-disk", */ "./views/fourier-disk.vue"),
+	},
+	{
+		path: "/documents/ampliwist",
+		name: "Ampliwist",
+		component: () => import(/* webpackChunkName: "ampliwist", */ "./views/ampliwist.vue"),
+	},
+	{
+		path: "/documents/golden-line",
+		name: "Golden Line",
+		component: () => import(/* webpackChunkName: "golden-line", */ "./views/golden-line.vue"),
+	},
+	{
+		path: "/documents/drum-modes",
+		name: "Drum Modes",
+		component: () => import(/* webpackChunkName: "drum-modes", */ "./views/drum-modes.vue"),
+	},
 ];
 
 

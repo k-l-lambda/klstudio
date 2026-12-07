@@ -1,0 +1,342 @@
+// Baby room: three.js scene framework. A room shell (floor, walls, window light), orbit camera with presets,
+// render on demand, and a slot for models (built in code or loaded as glTF) to be added later.
+
+import * as THREE from "three";
+import {OrbitControls} from "three/examples/jsm/controls/OrbitControls";
+import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader";
+import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment";
+
+
+// Room size in metres: width (x), depth (z), height (y). The floor's centre is the origin.
+export const ROOM = {width: 4, depth: 3.5, height: 2.7};
+
+
+export interface CameraPreset {
+	name: string;
+	label: string;
+	position: [number, number, number];
+	target: [number, number, number];
+}
+
+
+export const CAMERA_PRESETS: CameraPreset[] = [
+	{name: "door", label: "门口", position: [1.6, 1.6, 3.2], target: [0, 0.8, 0]},
+	{name: "corner", label: "墙角", position: [-1.7, 2.3, 1.5], target: [0.3, 0.6, -0.4]},
+	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
+	{name: "sofa", label: "沙发", position: [-0.55, 0.75, 0.1], target: [-1.15, 0.27, -0.95]},
+];
+
+
+export interface ModelOptions {
+	position?: [number, number, number];
+	rotationY?: number;     // radians
+	scale?: number;
+	shadows?: boolean;      // cast and receive (default true)
+}
+
+
+const disposeObject = (root: THREE.Object3D): void => {
+	root.traverse(obj => {
+		const mesh = obj as THREE.Mesh;
+		if (mesh.geometry)
+			mesh.geometry.dispose();
+
+		const materials = Array.isArray(mesh.material) ? mesh.material : (mesh.material ? [mesh.material] : []);
+		materials.forEach(m => {
+			Object.values(m).forEach((v: unknown) => {
+				if (v instanceof THREE.Texture)
+					(v as THREE.Texture).dispose();
+			});
+			m.dispose();
+		});
+	});
+};
+
+
+export class RoomScene {
+	readonly renderer: THREE.WebGLRenderer;
+	readonly scene = new THREE.Scene();
+	readonly camera = new THREE.PerspectiveCamera(50, 1, 0.05, 50);
+	readonly controls: OrbitControls;
+
+	// the room shell and the furniture / props group (models go here)
+	readonly shell = new THREE.Group();
+	readonly models = new THREE.Group();
+
+	private studioFloor: THREE.Mesh | null = null;
+	private renderPending = false;
+	private disposed = false;
+	private loader = new GLTFLoader();
+
+
+	constructor (canvas: HTMLCanvasElement) {
+		this.renderer = new THREE.WebGLRenderer({canvas, antialias: true});
+		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+		this.renderer.outputEncoding = THREE.sRGBEncoding;
+		this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+		this.renderer.toneMappingExposure = 1.0;
+		this.renderer.shadowMap.enabled = true;
+		this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+
+		this.scene.background = new THREE.Color(0xf3eee7);
+
+		// image-based light for reflections on glossy materials (leather, lacquer)
+		const pmrem = new THREE.PMREMGenerator(this.renderer);
+		this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+		pmrem.dispose();
+
+		this.controls = new OrbitControls(this.camera, canvas);
+		this.controls.enableDamping = false;
+		this.controls.minDistance = 0.5;
+		this.controls.maxDistance = 10;
+		this.controls.maxPolarAngle = Math.PI * 0.495;   // stay above the floor
+		this.controls.addEventListener("change", () => this.requestRender());
+
+		this.shell.name = "shell";
+		this.models.name = "models";
+		this.scene.add(this.shell, this.models);
+
+		this.buildLights();
+		this.buildShell();
+		// the environment map is for reflections on models; the shell is lit by the lights
+		this.shell.traverse(o => {
+			const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+			if (m && m.isMeshStandardMaterial)
+				m.envMapIntensity = 0.25;
+		});
+		this.setPreset("door");
+	}
+
+
+	private buildLights (): void {
+		this.scene.add(new THREE.HemisphereLight(0xfff8ee, 0xb8a58e, 0.3));
+
+		// daylight through the window on the left wall
+		const sun = new THREE.DirectionalLight(0xfff2dc, 1.4);
+		sun.position.set(-ROOM.width * 0.5 - 2, 3.2, 0.4);
+		sun.target.position.set(0.4, 0, 0);
+		sun.castShadow = true;
+		sun.shadow.mapSize.set(2048, 2048);
+		sun.shadow.bias = -0.0005;
+		const s = sun.shadow.camera as THREE.OrthographicCamera;
+		s.left = -4.5; s.right = 4.5; s.top = 4.5; s.bottom = -4.5; s.near = 0.5; s.far = 14;
+		this.scene.add(sun, sun.target);
+
+		// warm ceiling lamp
+		const lamp = new THREE.PointLight(0xffd9a8, 0.45, 8, 2);
+		lamp.position.set(0, ROOM.height - 0.25, 0);
+		this.scene.add(lamp);
+	}
+
+
+	private buildShell (): void {
+		const {width: W, depth: D, height: H} = ROOM;
+
+		const floorMat = new THREE.MeshStandardMaterial({color: 0xd9b88f, roughness: 0.75});
+		const wallMat = new THREE.MeshStandardMaterial({color: 0xf7efe4, roughness: 0.95});
+		const accentMat = new THREE.MeshStandardMaterial({color: 0xcfe3ea, roughness: 0.95});
+		const trimMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.6});
+
+		const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
+		floor.name = "floor";
+		floor.rotation.x = -Math.PI / 2;
+		floor.receiveShadow = true;
+		this.shell.add(floor);
+
+		// back wall (accent colour), left wall with the window opening, right wall; the front stays open
+		const back = new THREE.Mesh(new THREE.PlaneGeometry(W, H), accentMat);
+		back.name = "wall-back";
+		back.position.set(0, H / 2, -D / 2);
+		back.receiveShadow = true;
+		this.shell.add(back);
+
+		const right = new THREE.Mesh(new THREE.PlaneGeometry(D, H), wallMat);
+		right.name = "wall-right";
+		right.position.set(W / 2, H / 2, 0);
+		right.rotation.y = -Math.PI / 2;
+		right.receiveShadow = true;
+		this.shell.add(right);
+
+		this.shell.add(this.windowWall(D, H, wallMat, trimMat));
+
+		// ceiling: faces down, so it is culled from cameras above (top view) but still blocks the sun over the walls
+		const ceiling = new THREE.Mesh(new THREE.PlaneGeometry(W, D), new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 1}));
+		ceiling.name = "ceiling";
+		ceiling.position.y = H;
+		ceiling.rotation.x = Math.PI / 2;
+		ceiling.castShadow = true;
+		this.shell.add(ceiling);
+
+		// skirting boards
+		const skirt = (length: number, x: number, z: number, ry: number): void => {
+			const m = new THREE.Mesh(new THREE.BoxGeometry(length, 0.08, 0.015), trimMat);
+			m.position.set(x, 0.04, z);
+			m.rotation.y = ry;
+			this.shell.add(m);
+		};
+		skirt(W, 0, -D / 2 + 0.008, 0);
+		skirt(D, W / 2 - 0.008, 0, Math.PI / 2);
+		skirt(D, -W / 2 + 0.008, 0, Math.PI / 2);
+	}
+
+
+	// the left wall (x = -W/2) with a window opening: a wall shape with a hole, and a simple frame
+	private windowWall (D: number, H: number, wallMat: THREE.Material, trimMat: THREE.Material): THREE.Group {
+		const g = new THREE.Group();
+		g.name = "wall-left";
+		const win = {z: 0.2, y: 1.45, w: 1.3, h: 1.2};
+
+		const shape = new THREE.Shape();
+		shape.moveTo(-D / 2, 0);
+		shape.lineTo(D / 2, 0);
+		shape.lineTo(D / 2, H);
+		shape.lineTo(-D / 2, H);
+		shape.closePath();
+		const hole = new THREE.Path();
+		hole.moveTo(win.z - win.w / 2, win.y - win.h / 2);
+		hole.lineTo(win.z + win.w / 2, win.y - win.h / 2);
+		hole.lineTo(win.z + win.w / 2, win.y + win.h / 2);
+		hole.lineTo(win.z - win.w / 2, win.y + win.h / 2);
+		hole.closePath();
+		shape.holes.push(hole);
+
+		// casts the shadow that leaves a patch of sunlight on the floor through the opening
+		const wall = new THREE.Mesh(new THREE.ShapeGeometry(shape), wallMat);
+		wall.castShadow = true;
+		wall.receiveShadow = true;
+		g.add(wall);
+
+		const bar = (w: number, h: number, x: number, y: number): void => {
+			const m = new THREE.Mesh(new THREE.BoxGeometry(w, h, 0.06), trimMat);
+			m.position.set(x, y, 0);
+			m.castShadow = true;
+			g.add(m);
+		};
+		bar(win.w + 0.08, 0.05, win.z, win.y - win.h / 2);
+		bar(win.w + 0.08, 0.05, win.z, win.y + win.h / 2);
+		bar(0.05, win.h, win.z - win.w / 2, win.y);
+		bar(0.05, win.h, win.z + win.w / 2, win.y);
+		bar(0.035, win.h, win.z, win.y);
+
+		// wall local x runs along the room's z; face it into the room
+		g.position.set(-ROOM.width / 2, 0, 0);
+		g.rotation.y = Math.PI / 2;
+		return g;
+	}
+
+
+	// ── models ──────────────────────────────────────────
+
+	addModel (object: THREE.Object3D, options: ModelOptions = {}): THREE.Object3D {
+		const {position = [0, 0, 0], rotationY = 0, scale = 1, shadows = true} = options;
+		object.position.set(...position);
+		object.rotation.y = rotationY;
+		object.scale.setScalar(scale);
+		if (shadows) {
+			object.traverse(o => {
+				if ((o as THREE.Mesh).isMesh) {
+					o.castShadow = true;
+					o.receiveShadow = true;
+				}
+			});
+		}
+		this.models.add(object);
+		this.requestRender();
+		return object;
+	}
+
+
+	async loadModel (url: string, options: ModelOptions = {}): Promise<THREE.Object3D> {
+		const gltf = await this.loader.loadAsync(url);
+		if (this.disposed) {
+			disposeObject(gltf.scene);
+			throw new Error("scene disposed while loading");
+		}
+		return this.addModel(gltf.scene, options);
+	}
+
+
+	removeModel (object: THREE.Object3D): void {
+		this.models.remove(object);
+		disposeObject(object);
+		this.requestRender();
+	}
+
+
+	clearModels (): void {
+		[...this.models.children].forEach(o => this.removeModel(o));
+	}
+
+
+	// ── camera / rendering ──────────────────────────────
+
+	setPreset (name: string): void {
+		const p = CAMERA_PRESETS.find(c => c.name === name);
+		if (!p)
+			return;
+		this.camera.position.set(...p.position);
+		this.controls.target.set(...p.target);
+		this.controls.update();
+		this.requestRender();
+	}
+
+
+	setCamera (position: [number, number, number], target: [number, number, number], fov?: number): void {
+		this.camera.position.set(...position);
+		this.controls.target.set(...target);
+		if (fov) {
+			this.camera.fov = fov;
+			this.camera.updateProjectionMatrix();
+		}
+		this.controls.update();
+		this.requestRender();
+	}
+
+
+	// a neutral review studio: the room shell hidden, a light backdrop and a floor that only takes shadows
+	setStudio (on: boolean): void {
+		this.shell.visible = !on;
+		this.renderer.toneMappingExposure = on ? 0.85 : 1.0;
+		this.scene.background = new THREE.Color(on ? 0xf4f2ef : 0xf3eee7);
+		if (on && !this.studioFloor) {
+			this.studioFloor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.ShadowMaterial({opacity: 0.22}));
+			this.studioFloor.rotation.x = -Math.PI / 2;
+			this.studioFloor.receiveShadow = true;
+			this.scene.add(this.studioFloor);
+		}
+		if (this.studioFloor)
+			this.studioFloor.visible = on;
+		this.requestRender();
+	}
+
+
+	resize (width: number, height: number): void {
+		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+		this.renderer.setSize(Math.max(1, width), Math.max(1, height), false);
+		this.camera.aspect = Math.max(1, width) / Math.max(1, height);
+		this.camera.updateProjectionMatrix();
+		this.requestRender();
+	}
+
+
+	requestRender (): void {
+		if (this.renderPending || this.disposed)
+			return;
+		this.renderPending = true;
+		requestAnimationFrame(() => {
+			this.renderPending = false;
+			if (!this.disposed)
+				this.renderer.render(this.scene, this.camera);
+		});
+	}
+
+
+	dispose (): void {
+		this.disposed = true;
+		this.controls.dispose();
+		if (this.scene.environment)
+			this.scene.environment.dispose();
+		disposeObject(this.scene);
+		this.renderer.dispose();
+	}
+}

@@ -4,6 +4,7 @@
 import * as THREE from "three";
 import {OrbitControls} from "three/examples/jsm/controls/OrbitControls";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader";
+import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment";
 
 
 // Room size in metres: width (x), depth (z), height (y). The floor's centre is the origin.
@@ -22,6 +23,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "door", label: "门口", position: [1.6, 1.6, 3.2], target: [0, 0.8, 0]},
 	{name: "corner", label: "墙角", position: [-1.7, 2.3, 1.5], target: [0.3, 0.6, -0.4]},
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
+	{name: "sofa", label: "沙发", position: [-0.55, 0.75, 0.1], target: [-1.15, 0.27, -0.95]},
 ];
 
 
@@ -41,9 +43,9 @@ const disposeObject = (root: THREE.Object3D): void => {
 
 		const materials = Array.isArray(mesh.material) ? mesh.material : (mesh.material ? [mesh.material] : []);
 		materials.forEach(m => {
-			Object.values(m).forEach(v => {
+			Object.values(m).forEach((v: unknown) => {
 				if (v instanceof THREE.Texture)
-					v.dispose();
+					(v as THREE.Texture).dispose();
 			});
 			m.dispose();
 		});
@@ -61,6 +63,7 @@ export class RoomScene {
 	readonly shell = new THREE.Group();
 	readonly models = new THREE.Group();
 
+	private studioFloor: THREE.Mesh | null = null;
 	private renderPending = false;
 	private disposed = false;
 	private loader = new GLTFLoader();
@@ -77,6 +80,11 @@ export class RoomScene {
 
 		this.scene.background = new THREE.Color(0xf3eee7);
 
+		// image-based light for reflections on glossy materials (leather, lacquer)
+		const pmrem = new THREE.PMREMGenerator(this.renderer);
+		this.scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+		pmrem.dispose();
+
 		this.controls = new OrbitControls(this.camera, canvas);
 		this.controls.enableDamping = false;
 		this.controls.minDistance = 0.5;
@@ -90,12 +98,18 @@ export class RoomScene {
 
 		this.buildLights();
 		this.buildShell();
+		// the environment map is for reflections on models; the shell is lit by the lights
+		this.shell.traverse(o => {
+			const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
+			if (m && m.isMeshStandardMaterial)
+				m.envMapIntensity = 0.25;
+		});
 		this.setPreset("door");
 	}
 
 
 	private buildLights (): void {
-		this.scene.add(new THREE.HemisphereLight(0xfff8ee, 0xb8a58e, 0.55));
+		this.scene.add(new THREE.HemisphereLight(0xfff8ee, 0xb8a58e, 0.3));
 
 		// daylight through the window on the left wall
 		const sun = new THREE.DirectionalLight(0xfff2dc, 1.4);
@@ -267,6 +281,35 @@ export class RoomScene {
 	}
 
 
+	setCamera (position: [number, number, number], target: [number, number, number], fov?: number): void {
+		this.camera.position.set(...position);
+		this.controls.target.set(...target);
+		if (fov) {
+			this.camera.fov = fov;
+			this.camera.updateProjectionMatrix();
+		}
+		this.controls.update();
+		this.requestRender();
+	}
+
+
+	// a neutral review studio: the room shell hidden, a light backdrop and a floor that only takes shadows
+	setStudio (on: boolean): void {
+		this.shell.visible = !on;
+		this.renderer.toneMappingExposure = on ? 0.85 : 1.0;
+		this.scene.background = new THREE.Color(on ? 0xf4f2ef : 0xf3eee7);
+		if (on && !this.studioFloor) {
+			this.studioFloor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.ShadowMaterial({opacity: 0.22}));
+			this.studioFloor.rotation.x = -Math.PI / 2;
+			this.studioFloor.receiveShadow = true;
+			this.scene.add(this.studioFloor);
+		}
+		if (this.studioFloor)
+			this.studioFloor.visible = on;
+		this.requestRender();
+	}
+
+
 	resize (width: number, height: number): void {
 		this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
 		this.renderer.setSize(Math.max(1, width), Math.max(1, height), false);
@@ -291,6 +334,8 @@ export class RoomScene {
 	dispose (): void {
 		this.disposed = true;
 		this.controls.dispose();
+		if (this.scene.environment)
+			this.scene.environment.dispose();
 		disposeObject(this.scene);
 		this.renderer.dispose();
 	}

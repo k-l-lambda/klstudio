@@ -18,6 +18,7 @@
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
 	import {RoomScene, CAMERA_PRESETS} from "../babyRoom/roomScene";
+	import {createTigerSofa} from "../babyRoom/models/tigerSofa";
 
 
 	export default defineComponent({
@@ -37,10 +38,25 @@
 			const stage = this.$refs.stage as HTMLElement;
 
 			this.room = markRaw(new RoomScene(canvas));
-			// ?view=top opens a camera preset directly
-			const view = this.$route.query.view;
+			const query = this.$route.query;
+			// ?studio=1: the models alone on a neutral studio floor, at the origin (for model review)
+			const studio = query.studio === "1";
+			if (studio)
+				this.room.setStudio(true);
+
+			const sofa = createTigerSofa();
+			console.log("tiger-sofa", JSON.stringify(sofa.userData));
+			this.room.addModel(sofa, studio ? {} : {position: [-1.15, 0, -0.95], rotationY: 0.55});
+
+			// ?view=top opens a camera preset; ?cam=x,y,z,tx,ty,tz[,fov] sets the camera exactly
+			const view = query.view;
 			if (typeof view === "string" && CAMERA_PRESETS.some(p => p.name === view))
 				this.setPreset(view);
+			if (typeof query.cam === "string") {
+				const c = query.cam.split(",").map(Number);
+				if (c.length >= 6 && c.every(Number.isFinite))
+					this.room.setCamera([c[0], c[1], c[2]], [c[3], c[4], c[5]], c[6]);
+			}
 
 			this.observer = new ResizeObserver(() => this.room?.resize(stage.clientWidth, stage.clientHeight));
 			this.observer.observe(stage);

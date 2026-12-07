@@ -1,3 +1,11 @@
+## 2026-12-07 baby-room: tiger-sofa model (procedural, from footages.local/sofa)
+
+- `app/babyRoom/models/tigerSofa.ts` `createTigerSofa()`: a child's armchair with a tiger face, built in code following the img2threejs process (spec + detail inventory + review log in `footages.local/sofa/tiger-sofa-spec.md`, comparison sheets per pass). Materials and colours from the real photo (grey-mauve semi-gloss leather, cream, matte face panel, off-white chin, gold cord, brown embroidery, brand "mloong").
+- Body: one SDF (rounded lower block with a reclined seat well carved by smooth subtraction, smooth-unioned with a round-headed back, floor clip, domed seat) polygonised by surface nets (3.5 mm cells, vertices projected onto the surface, SDF-gradient normals): ~111k vertices, ~2 s to build in the browser.
+- Regions and details are drawn by the material (`onBeforeCompile` on MeshPhysicalMaterial) from per-vertex signed fields (well, panel, chin, back outline, front corners, crease, back wall), anti-aliased with `fwidth`: grey/cream/white regions, piping with crevices, dashed stitches, gold cord on the panel and chin arc, matte vs clear-coated zones, leather grain bump; the face (王, 3 + 3 whiskers, peanut nose with dots, "mloong") is a canvas texture projected from the front. Gates are separate continuous fields: a gate written as a jump in a field value made false seam lines.
+- Ears (extruded, pink inlay) and the white foot band are separate parts.
+- Room: `RoomEnvironment` PMREM for reflections (shell `envMapIntensity` 0.25), `setStudio` (`?studio=1`: shell hidden, shadow-catcher floor, exposure 0.85), `setCamera` (`?cam=x,y,z,tx,ty,tz[,fov]`), preset 沙发. Headless review shots via playwright-core (Chrome's `--screenshot` with a virtual-time budget hung).
+
 ## 2026-12-07 baby-room: new app entry, three.js room framework
 
 - Route `/baby-room` (`app/views/baby-room.vue`), no home cover yet. Scene logic in `app/babyRoom/roomScene.ts` (`RoomScene`): renderer (sRGB, ACES, PCF soft shadows), render on demand, orbit controls kept above the floor, camera presets (`CAMERA_PRESETS`: 门口 / 墙角 / 俯视; `?view=top` deep link via the hash query).

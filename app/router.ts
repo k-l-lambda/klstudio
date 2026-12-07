@@ -230,6 +230,11 @@ export const routes = [
 		name: "Drum Modes",
 		component: () => import(/* webpackChunkName: "drum-modes", */ "./views/drum-modes.vue"),
 	},
+	{
+		path: "/baby-room",
+		name: "Baby Room",
+		component: () => import(/* webpackChunkName: "baby-room", */ "./views/baby-room.vue"),
+	},
 ];
 
 

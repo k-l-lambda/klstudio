@@ -10,26 +10,28 @@ import * as THREE from "three";
 
 // ── dimensions ──────────────────────────────────────
 
+// proportions fitted to the reference photos (footages.local/sofa/fit: cameras + shape by keypoints, then silhouettes)
 const W = 0.53;              // width
-const D = 0.46;              // depth
-const H = 0.50;              // back top
-const ARM_TOP = 0.31;
-const SEAT = 0.18;
-const ARM_T = 0.09;          // arm thickness (x)
-const BACK_T = 0.15;         // back thickness (z) at the seat
+const D = 0.5275;            // depth
+const H = 0.489;             // back top
+const ARM_TOP = 0.361;
+const SEAT = 0.191;
+const ARM_T = 0.145;         // arm thickness (x)
+const BACK_T = 0.195;        // back thickness (z) at the seat
 const BASE = 0.013;          // foot band height
-const RECLINE = 0.105;       // tan of the back front's recline
-const PLAN_R = 0.10;         // plan corner radius
-const ARM_ROLL = 0.055;      // arm top roll radius
-const HEAD_R = 0.2;          // back's top corner radius, front view (a round head)
+const RECLINE = 0.19;        // tan of the back front's recline
+const PLAN_R = 0.1675;       // plan corner radius
+const ARM_ROLL = 0.104;      // arm top roll radius
+const HEAD_R = 0.13;         // back's top corner radius, front view (a round head)
+const HEAD_HW = 0.198;       // the head's half width above the arms (narrower than the body)
 
 const INNER = W / 2 - ARM_T;             // half width of the seat well
 const BACK_FRONT = -D / 2 + BACK_T;      // back's front plane at seat height (sheared coordinates)
-const Z_CUT = -0.16;                     // points in front of this belong to the back's front face
-const T_CAV = 0.012;                     // grey / cream seam: this far out on the cavity field
+const Z_CUT = -0.14;                     // points in front of this belong to the back's front face
+const T_CAV = 0.010;                     // grey / cream seam: this far out on the cavity field
 
 // the face decal's frame on the back front (x, y)
-const DECAL = {x0: -0.26, x1: 0.26, y0: 0.22, y1: 0.52};
+const DECAL = {x0: -0.23, x1: 0.23, y0: 0.25, y1: 0.53};
 
 // the room's environment map is for reflections; it lights the sofa this much
 const ENV = 0.35;
@@ -71,21 +73,24 @@ const extrude = (d2: number, dz: number, r: number): number => {
 
 const sheared = (y: number, z: number): number => z + Math.max(0, y - SEAT) * RECLINE;
 
+// the back's front bulges forward a little in the middle (a soft padded face), in metres, 0 at its sides
+const backBulge = (x: number): number => 0.012 * Math.max(0, 1 - (x / HEAD_HW) ** 2);
+
 // the seat cushion's dome: +8 mm in the middle, falling off to the arms and the back
 const dome = (x: number, z: number): number => {
 	const u = Math.min(1, Math.abs(x) / INNER);
 	const v = Math.min(1, Math.max(0, (z - BACK_FRONT) / 0.06));
-	return 0.008 * (1 - u * u) * v;
+	return 0.014 * (1 - u * u) * v;
 };
 
 // the seat well (negative inside), in sheared coordinates
 const cavityField = (x: number, y: number, z: number): number => {
 	const zs = sheared(y, z);
-	const z0 = BACK_FRONT - 0.1;
-	const z1 = D / 2 + 0.3;
-	const d2 = roundRect(x, zs - (z0 + z1) / 2, INNER, (z1 - z0) / 2, 0.04);
+	const z0 = BACK_FRONT - 0.09;
+	const z1 = D / 2 + 0.25;         // cavity extends forward through the seat well
+	const d2 = roundRect(x, zs - (z0 + z1) / 2, INNER, (z1 - z0) / 2, 0.09);
 	const yb = SEAT + dome(x, z);
-	return extrude(d2, Math.max(yb - y, y - 2), 0.035);
+	return extrude(d2, Math.max(yb - y, y - 2), 0.10);
 };
 
 const lowerField = (x: number, y: number, z: number): number => {
@@ -94,40 +99,45 @@ const lowerField = (x: number, y: number, z: number): number => {
 	return extrude(d2, Math.abs(y - (y0 + ARM_TOP) / 2) - (ARM_TOP - y0) / 2, ARM_ROLL);
 };
 
-// the back's outline seen from the front (x, y)
+// the back's outline seen from the front (x, y): narrow above the arms, widening below into the body
 const outline2d = (x: number, y: number): number => {
 	const y0 = BASE - 0.06;
-	return roundRect(x, y - (y0 + H) / 2, W / 2 - 0.012, (H - y0) / 2, HEAD_R);
+	const t = Math.min(1, Math.max(0, (ARM_TOP + 0.03 - y) / 0.4));
+	const hx = HEAD_HW + (W / 2 - 0.012 - HEAD_HW) * t * t * (3 - 2 * t);
+	return roundRect(x, y - (y0 + H) / 2, hx, (H - y0) / 2, HEAD_R);
 };
 
 const backField = (x: number, y: number, z: number): number => {
-	const dz = Math.max(-D / 2 - z, sheared(y, z) - BACK_FRONT);
-	return extrude(outline2d(x, y), dz, 0.045);
+	const dz = Math.max(-D / 2 - z, sheared(y, z) - (BACK_FRONT - backBulge(x)));
+	return extrude(outline2d(x, y), dz, 0.08);
 };
 
 const lowerCarved = (x: number, y: number, z: number): number =>
-	smax(lowerField(x, y, z), -cavityField(x, y, z), 0.045);
+	smax(lowerField(x, y, z), -cavityField(x, y, z), 0.05);
 
 const sofaField = (x: number, y: number, z: number): number => {
-	const body = smin(lowerCarved(x, y, z), backField(x, y, z), 0.03);
+	const body = smin(lowerCarved(x, y, z), backField(x, y, z), 0.05);
 	return smax(body, BASE - y, 0.012);
 };
 
 // the chin's upper edge: 0.35 in the middle, 0.32 at the arms
-const chinArc = (x: number): number => 0.337 - 0.03 * Math.min(1, (x / INNER) ** 2);
+const chinArc = (x: number): number => 0.325 - 0.04 * Math.min(1, (x / INNER) ** 2);
+// a band of the body's own leather separates the cream face panel from the white chin (not one piece)
+const PANEL_BAND = 0.017;
 
 // per-vertex fields for the material, all continuous (a gate is its own field, applied in the shader, so no seam line
 // appears where a gate switches): [cav, panel, chin], [outline, outlineGate, corner], [cornerGate, arc, crease],
 // [wall, 0, 0]
 const fieldsAt = (x: number, y: number, z: number, out: number[]): void => {
 	// the well's field reaches up to infinity; for colour it ends a little above the arms (else the head's top is cream)
-	const cav = Math.max(cavityField(x, y, z), y - ARM_TOP - 0.03);
+	const cav = Math.max(cavityField(x, y, z), y - ARM_TOP - 0.02);
 	const o2 = outline2d(x, y);
 	const zs = sheared(y, z);
-	const panel = Math.max(o2 + 0.036, ARM_TOP + 0.005 - y, Z_CUT - z);
-	const wall = Math.max(zs - (BACK_FRONT + 0.02), Math.abs(x) - INNER, -(z - Z_CUT));
+	// the panel's lower boundary is the chin's arc: its tails run down to the arm tops
+	const panel = Math.max(o2 + 0.036, chinArc(x) - y, ARM_TOP + 0.005 - y, Z_CUT - z);
+	const wall = Math.max(zs - (BACK_FRONT - backBulge(x) + 0.02), Math.abs(x) - INNER, -(z - Z_CUT));
 	const arc = y - chinArc(x);
-	const chin = Math.max(arc, wall);
+	const chin = Math.max(y - (chinArc(x) - PANEL_BAND), wall);
 	const cx = Math.abs(x) - (W / 2 - PLAN_R);
 	const cz = z - (D / 2 - PLAN_R);
 	const crease = backField(x, y, z) - lowerCarved(x, y, z);
@@ -253,7 +263,7 @@ const surfaceNets = (f: (x: number, y: number, z: number) => number, min: number
 
 // ── the face: embroidery, nose patch, brand, drawn on a canvas over the back front ──
 
-const NOSE_Y = 0.37;
+const NOSE_Y = 0.372;
 
 const drawFace = (): HTMLCanvasElement => {
 	const S = 4096 / (DECAL.x1 - DECAL.x0);      // px per metre
@@ -292,7 +302,7 @@ const drawFace = (): HTMLCanvasElement => {
 	};
 
 	// 王 on the forehead
-	const kx = 0, ky = 0.424;
+	const kx = 0, ky = 0.428;
 	bar(kx, ky + 0.022, 0.058, 0.0085, 0.03);
 	bar(kx, ky, 0.044, 0.0085, 0.03);
 	bar(kx, ky - 0.023, 0.062, 0.0085, 0.03);
@@ -300,7 +310,7 @@ const drawFace = (): HTMLCanvasElement => {
 
 	// whiskers: three dashes per side, descending outward
 	for (const s of [-1, 1]) {
-		[[0.105, 0.428], [0.141, 0.4], [0.175, 0.372]].forEach(([x, y]) =>
+		[[0.093, 0.436], [0.124, 0.408], [0.153, 0.38]].forEach(([x, y]) =>
 			bar(s * x, y, 0.038, 0.0095, s * -0.22));
 	}
 
@@ -351,7 +361,7 @@ const drawFace = (): HTMLCanvasElement => {
 	ctx.textAlign = "center";
 	ctx.textBaseline = "alphabetic";
 	ctx.fillStyle = COLORS.gold;
-	ctx.fillText("mloong", (0 - DECAL.x0) * S, (DECAL.y1 - 0.282) * S);
+	ctx.fillText("mloong", (0 - DECAL.x0) * S, (DECAL.y1 - 0.272) * S);
 	ctx.restore();
 
 	return canvas;
@@ -491,6 +501,7 @@ const REGION_GLSL = /* glsl */`
 	float white = sofaMask(chin);
 	vec3 col = mix(uGrey, uCream, cream);
 	col = mix(col, uWhite, white);
+	float chinOn = sofaMask(wall - 0.012) * white;
 
 	// the face panel and the back wall in the well are matte; the rest is semi-gloss leather
 	float matte = max(sofaMask(panel), sofaMask(wall));
@@ -516,6 +527,7 @@ const REGION_GLSL = /* glsl */`
 
 	float dash = sofaDash(vObjPos);
 	float stitch = (sofaLine(cav, T_CAV + 0.009, 0.0005) * notPanel + sofaLine(outline, -0.011 - 0.008, 0.0005) * outlineOn
+		+ sofaLine(chin, 0.0016, 0.0005) * chinOn
 		+ (sofaLine(corner, 0.007, 0.0005) + sofaLine(corner, -0.007, 0.0005)) * cornerOn) * dash;
 	stitch = clamp(stitch, 0.0, 1.0);
 	col = mix(col, uThread, stitch * 0.85);
@@ -555,25 +567,32 @@ const earShape = (r: number): THREE.Shape => {
 };
 
 
+// a flat fabric flap: two thin sheets 5 mm apart, bent slightly, with a pink inner sheet on the front
 const makeEar = (side: number, grey: THREE.Material, pink: THREE.Material): THREE.Group => {
 	const g = new THREE.Group();
 	g.name = side < 0 ? "ear-left" : "ear-right";
-	const t = 0.014;
-	const outer = new THREE.Mesh(new THREE.ExtrudeGeometry(earShape(0.06), {
-		depth: t, bevelEnabled: true, bevelThickness: 0.006, bevelSize: 0.006, bevelSegments: 4, curveSegments: 48,
+	const R = 0.0765, TH = 0.0022;
+	const outer = new THREE.Mesh(new THREE.ExtrudeGeometry(earShape(R), {
+		depth: TH, bevelEnabled: true, bevelThickness: 0.0016, bevelSize: 0.0016, bevelSegments: 2, curveSegments: 72,
 	}), grey);
-	outer.position.z = -t / 2;
-	g.add(outer);
+	outer.position.z = -TH / 2;
+	const inner = new THREE.Mesh(new THREE.ExtrudeGeometry(earShape(R), {
+		depth: TH, bevelEnabled: true, bevelThickness: 0.0016, bevelSize: 0.0016, bevelSegments: 2, curveSegments: 72,
+	}), grey);
+	inner.position.z = TH / 2 - 0.0035;
+	g.add(outer, inner);
 
-	const inlay = new THREE.Mesh(new THREE.ExtrudeGeometry(earShape(0.038), {
-		depth: 0.0015, bevelEnabled: true, bevelThickness: 0.0012, bevelSize: 0.0015, bevelSegments: 2, curveSegments: 40,
+	// pink inner piece on the front sheet, inset from the edge
+	const inlay = new THREE.Mesh(new THREE.ExtrudeGeometry(earShape(R * 0.74), {
+		depth: 0.001, bevelEnabled: true, bevelThickness: 0.0008, bevelSize: 0.001, bevelSegments: 2, curveSegments: 56,
 	}), pink);
-	inlay.position.set(-side * 0.004, -0.006, t / 2 + 0.0055);
+	inlay.position.set(0, -0.004, TH / 2 + 0.0012);
 	g.add(inlay);
 
-	// on the head's rounded top corners, sunk into the roll, leaning outward
-	g.position.set(side * 0.165, H - 0.01, -0.165);
-	g.rotation.set(-0.05, side * 0.08, -side * 0.18);
+	// the flap leans outward and its top curls back a little
+	// at the head's back, poking up above its top edge (the photos show them behind the head)
+	g.position.set(side * 0.12, 0.4385, -0.207);
+	g.rotation.set(-0.03, side * 0.04, -side * 0.08);
 	return g;
 };
 

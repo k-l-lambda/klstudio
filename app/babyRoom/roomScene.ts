@@ -281,14 +281,17 @@ export class RoomScene {
 	}
 
 
-	setCamera (position: [number, number, number], target: [number, number, number], fov?: number): void {
-		this.camera.position.set(...position);
-		this.controls.target.set(...target);
+	// an exact camera for comparing with a reference photo: position, target, vertical fov (deg) and a roll (deg)
+	// about the view axis (positive turns the image counter-clockwise)
+	setCamera (position: [number, number, number], target: [number, number, number], fov?: number, roll = 0): void {
 		if (fov) {
 			this.camera.fov = fov;
 			this.camera.updateProjectionMatrix();
 		}
-		this.controls.update();
+		this.camera.position.set(...position);
+		this.camera.lookAt(new THREE.Vector3(...target));
+		this.camera.rotateZ(roll * Math.PI / 180);
+		this.controls.target.set(...target);
 		this.requestRender();
 	}
 

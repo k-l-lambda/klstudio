@@ -264,27 +264,44 @@
 			},
 
 			// ── 坐标变换 ────────────────────────────────────────
+			// x、y 每单位用同样多像素。否则单位圆会画成椭圆、i 不在圆上，
+			// 图上标称的夹角也不是真角度。
 			metrics () {
 				const canvas = this.$refs.canvas;
 				const dpr = Math.min(window.devicePixelRatio || 1, 2);
 				const W = canvas.width / dpr;
 				const H = canvas.height / dpr;
 
-				const L = 52, R = W - 26, T = 42, B = H - 62;
+				// 底部留 150px：刻度数字 + 轴下说明 + 左下角那段免责说明，
+				// 三者各占一条，互不遮挡。原先只留 104px，说明白块会盖住 -2 那个
+				// 刻度和轴下那行字。
+				const L = 58, R = W - 26, T = 46, B = H - 150;
+				const pw = Math.max(10, R - L);
+				const ph = Math.max(10, B - T);
 
-				return {W, H, L, R, T, B};
+				const s = Math.min(pw / (XR - XL), ph / (YHI - YLO));
+				const ox = L + (pw - (XR - XL) * s) / 2;
+				const oy = B - (ph - (YHI - YLO) * s) / 2;
+
+				return {
+					W, H, s, ox, oy,
+					plotL: ox,
+					plotR: ox + (XR - XL) * s,
+					plotT: oy - (YHI - YLO) * s,
+					plotB: oy,
+				};
 			},
 			xOf (x, m) {
-				return m.L + (x - XL) / (XR - XL) * (m.R - m.L);
+				return m.ox + (x - XL) * m.s;
 			},
 			yOf (y, m) {
-				return m.B - (y - YLO) / (YHI - YLO) * (m.B - m.T);
+				return m.oy - (y - YLO) * m.s;
 			},
 			invX (px, m) {
-				return XL + (px - m.L) / (m.R - m.L) * (XR - XL);
+				return XL + (px - m.ox) / m.s;
 			},
 			invY (py, m) {
-				return YLO + (m.B - py) / (m.B - m.T) * (YHI - YLO);
+				return YLO + (m.oy - py) / m.s;
 			},
 
 			// ── 背景：|cz+d|^{-2} 的场 ─────────────────────────
@@ -296,8 +313,8 @@
 
 				const m = this.metrics();
 				const dpr = Math.min(window.devicePixelRatio || 1, 2);
-				const FW = Math.max(2, Math.ceil(m.W / 3));
-				const FH = Math.max(2, Math.ceil(m.H / 3));
+				const FW = Math.max(2, Math.ceil((m.plotR - m.plotL) / 3));
+				const FH = Math.max(2, Math.ceil((m.plotB - m.plotT) / 3));
 
 				const fc = document.createElement("canvas");
 				fc.width = FW;
@@ -367,38 +384,117 @@
 
 				// 场
 				if (this.field)
-					ctx.drawImage(this.field, 0, 0, m.W, m.H);
+					ctx.drawImage(this.field, m.plotL, m.plotT,
+						m.plotR - m.plotL, m.plotB - m.plotT);
 
-				// 实轴
 				const y0 = this.yOf(0, m);
-				ctx.beginPath();
-				ctx.moveTo(m.L, y0);
-				ctx.lineTo(m.R, y0);
-				ctx.strokeStyle = "#9aa0a6";
-				ctx.lineWidth = 1.2;
-				ctx.stroke();
 
-				// 竖线，每单位一条
-				ctx.strokeStyle = "rgba(150,160,172,0.28)";
+				// 网格：横竖每单位一条
+				ctx.strokeStyle = "rgba(150,160,172,0.22)";
 				ctx.lineWidth = 1;
+
 				for (let xx = -2; xx <= 2; xx++) {
 					const px = this.xOf(xx, m);
 					ctx.beginPath();
-					ctx.moveTo(px, m.T);
+					ctx.moveTo(px, m.plotT);
 					ctx.lineTo(px, y0);
 					ctx.stroke();
 				}
 
-				// 单位圆（双曲几何的参照物）
+				for (let yy = 1; yy <= 3; yy++) {
+					const py = this.yOf(yy, m);
+					ctx.beginPath();
+					ctx.moveTo(m.plotL, py);
+					ctx.lineTo(m.plotR, py);
+					ctx.stroke();
+				}
+
+				// ── 坐标轴与刻度 ────────────────────────────
+				ctx.strokeStyle = "#8a949e";
+				ctx.lineWidth = 1.3;
+
+				// 横轴（实轴）
 				ctx.beginPath();
+				ctx.moveTo(m.plotL, y0);
+				ctx.lineTo(m.plotR, y0);
+				ctx.stroke();
+
+				// 纵轴
+				ctx.beginPath();
+				ctx.moveTo(m.plotL, m.plotT);
+				ctx.lineTo(m.plotL, y0);
+				ctx.stroke();
+
+				ctx.font = "11px 'Noto Sans CJK SC', sans-serif";
+				ctx.fillStyle = "#5a6068";
+
+				// 横轴刻度
+				ctx.textAlign = "center";
+				ctx.textBaseline = "top";
+
+				for (let xx = -2; xx <= 2; xx++) {
+					const px = this.xOf(xx, m);
+
+					ctx.beginPath();
+					ctx.moveTo(px, y0);
+					ctx.lineTo(px, y0 + 5);
+					ctx.strokeStyle = "#8a949e";
+					ctx.lineWidth = 1.1;
+					ctx.stroke();
+
+					ctx.fillStyle = "#5a6068";
+					ctx.fillText(String(xx), px, y0 + 9);
+				}
+
+				// 纵轴刻度
+				ctx.textAlign = "right";
+				ctx.textBaseline = "middle";
+
+				for (let yy = 1; yy <= 3; yy++) {
+					const py = this.yOf(yy, m);
+
+					ctx.beginPath();
+					ctx.moveTo(m.plotL - 5, py);
+					ctx.lineTo(m.plotL, py);
+					ctx.strokeStyle = "#8a949e";
+					ctx.lineWidth = 1.1;
+					ctx.stroke();
+
+					ctx.fillStyle = "#5a6068";
+					ctx.fillText(String(yy), m.plotL - 9, py);
+				}
+
+				// 轴名
+				ctx.fillStyle = GREY;
+				ctx.textAlign = "right";
+				ctx.textBaseline = "top";
+				ctx.fillText("x", m.plotR - 6, y0 + 9);
+
+				ctx.textAlign = "left";
+				ctx.textBaseline = "top";
+				ctx.fillText("y", m.plotL + 4, m.plotT + 2);
+
+				// ── 单位圆（双曲几何的参照物）──────────────
 				const c0 = this.xOf(0, m);
 				const r1 = this.xOf(1, m) - this.xOf(0, m);
+
+				ctx.beginPath();
 				ctx.arc(c0, y0, r1, Math.PI, 0);
-				ctx.setLineDash([4, 4]);
-				ctx.strokeStyle = "rgba(120,132,148,0.55)";
-				ctx.lineWidth = 1.1;
+				ctx.setLineDash([5, 4]);
+				ctx.strokeStyle = "rgba(110,124,142,0.60)";
+				ctx.lineWidth = 1.2;
 				ctx.stroke();
 				ctx.setLineDash([]);
+
+				// 单位圆标注：放在弧的左上方（约 155° 处），
+				// 避开 z 处的 ×倍数 读数和 γz 两个标签
+				ctx.setLineDash([]);
+				ctx.font = "10.5px 'Noto Sans CJK SC', sans-serif";
+				ctx.fillStyle = "rgba(90,104,120,0.85)";
+				ctx.textAlign = "right";
+				ctx.textBaseline = "middle";
+				ctx.fillText("单位圆 |z| = 1",
+					c0 - r1 * 0.94, y0 - r1 * 0.34);
 
 				// ── 两个点与它们的小段 ──────────────────────
 				const zPx = this.xOf(this.zx, m);
@@ -417,8 +513,8 @@
 				ctx.setLineDash([]);
 
 				// 两条小段
-				const unitX = m.R - m.L;
-				const unitY = m.B - m.T;
+				const unitX = m.plotR - m.plotL;
+				const unitY = m.plotB - m.plotT;
 				const sx = unitX / (XR - XL);
 				const sy = unitY / (YHI - YLO);
 
@@ -499,18 +595,19 @@
 					ctx.fillText(`（像缩到 ${(imgLen * 100).toFixed(1)}% 不可见）`,
 						gPx + 10, gPy + 16);
 
-				// 轴标签
+				// 底部说明
 				ctx.fillStyle = GREY;
-				ctx.font = "11px 'Noto Sans CJK SC', sans-serif";
+				ctx.font = "10.5px 'Noto Sans CJK SC', sans-serif";
 				ctx.textAlign = "center";
 				ctx.textBaseline = "top";
-				ctx.fillText("实轴（y = 0）", (m.L + m.R) / 2, y0 + 8);
+				ctx.fillText("上半平面：横轴是实轴 y = 0，纵轴是高度 y",
+					(m.plotL + m.plotR) / 2, y0 + 30);
 
 				// 场读数标尺
 				ctx.textAlign = "right";
 				ctx.textBaseline = "top";
 				ctx.fillStyle = "#b4bcc5";
-				ctx.fillText("背景 = |cz+d|^-2（蓝 压缩 / 橙 膨胀）", m.R, m.T - 30);
+				ctx.fillText("背景 = |cz+d|^-2（蓝 压缩 / 橙 膨胀）", m.plotR, m.plotT - 30);
 			},
 
 			// ── 拖拽 ───────────────────────────────────────────

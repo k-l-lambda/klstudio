@@ -48,14 +48,14 @@
 			console.log("tiger-sofa", JSON.stringify(sofa.userData));
 			this.room.addModel(sofa, studio ? {} : {position: [-1.15, 0, -0.95], rotationY: 0.55});
 
-			// ?view=top opens a camera preset; ?cam=x,y,z,tx,ty,tz[,fov] sets the camera exactly
+			// ?view=top opens a camera preset; ?cam=x,y,z,tx,ty,tz[,fov[,roll]] sets the camera exactly
 			const view = query.view;
 			if (typeof view === "string" && CAMERA_PRESETS.some(p => p.name === view))
 				this.setPreset(view);
 			if (typeof query.cam === "string") {
 				const c = query.cam.split(",").map(Number);
 				if (c.length >= 6 && c.every(Number.isFinite))
-					this.room.setCamera([c[0], c[1], c[2]], [c[3], c[4], c[5]], c[6]);
+					this.room.setCamera([c[0], c[1], c[2]], [c[3], c[4], c[5]], c[6], c.length > 7 ? c[7] : 0);
 			}
 
 			this.observer = new ResizeObserver(() => this.room?.resize(stage.clientWidth, stage.clientHeight));

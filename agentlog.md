@@ -1,3 +1,23 @@
+## 2026-12-07 baby-room: tiger-sofa calibrated against a TRELLIS image-to-3D mesh
+
+- Ran the 3d-model skill's image-to-3D (TRELLIS-image-large, seed 1) on the front product photo: 114 s, 1.34 M triangles, vertex colour, `footages.local/sofa/trellis/tiger-sofa-trellis.glb`. Script: `~/work/pianist` `PianistWeb/tools/luminara-3d.py` with `Footages.local/tools`; the machine's numpy/cv2 python has no trimesh, so `dump_verts.py` (venv) writes `trellis-verts.npy` for the analysis side.
+- `trellis/inspect.py` (orthographic z-buffer views + a per-height profile), `trellis/colours.py`; `fit/compare_trellis.py` overlays my SDF on the mesh (front IoU 0.90 / side 0.89 / top 0.98 before fitting).
+- `fit/fit_trellis.py` fits 16 dimensions to the mesh's three orthographic silhouettes (real scale: the mesh is scaled so its width is 0.53) plus the two photo silhouettes and the keypoints → front 0.95 / top 0.90 / side 0.87. Applied, with HEAD_R and ARM_ROLL kept off their bounds by hand (the mesh squares the head's corners because its ears fill them).
+- Ears: now at the head's back (z −0.207, x ±0.13, y 0.4485, r 0.072) as the photos show, poking above its top edge.
+- A single view cannot see depth: the mesh comes out 12 % deeper than the two-photo fit, so the photos keep D.
+## 2026-12-07 baby-room: tiger-sofa shape refit, the face panel as a separate sewn piece
+
+- `fit/fit_shape.py` now mirrors `tigerSofa.ts` exactly (head widening, arm thickness, seat dome, the well's cut) and its descent also moves the two cameras: H 0.514, HEAD_HW 0.222, WIDEN 0.30, ARM_ROLL 0.0735, PLAN_R 0.15, D 0.475, BACK_T 0.175, BACK_ROLL 0.10, ARM_T 0.145, SEAT 0.204, ears EX 0.118 / EY 0.46 / ER 0.0765 (silhouette IoU 0.91 / 0.93, keypoint RMS 16 / 12 px).
+- Model: the back's front bulges 16 mm in the middle (`backBulge`, a padded face — the planar decal projection still holds), and a 17 mm band of the body's leather (`PANEL_BAND`) separates the cream face panel from the white chin with its own stitched seam: the panel is a sewn panel, not the body's own surface.
+- Ears: r 0.072 flaps at x ±0.112, y 0.472, z −0.138, pink inlay 0.74 r.
+- Shader trap hit: `chinOn` used `white` before its declaration — the body vanished entirely (the ears and the foot still drew) with only a shader compile error in the console; the headless shot script had filtered the log down to "tiger…" lines, so it looked like a geometry failure. Check for a compile error before suspecting the mesh.
+- Sheet `footages.local/sofa/fit/compare.jpg` (reference | render at the fitted cameras: A, B, the real photo).
+## 2026-12-07 baby-room: tiger-sofa calibrated to the reference photos (cameras + proportions), flat ears
+
+- `footages.local/sofa/fit/` (uncommitted tooling): `fit_cameras.py` fits 3 cameras + 18 shape parameters to 33 hand-read keypoints by Levenberg-Marquardt (RMS ≈ 10 px; three.js position/target/fov/roll printed, `cameras.json`); `masks.py` segments the product photos with rembg (`~/work/pianist/.venv-trellis`); `fit_shape.py` ports the sofa SDF to numpy, renders silhouettes through the fitted cameras and minimises 1 − IoU against the masks plus the keypoint RMS by bounded coordinate descent (IoU 0.92/0.94, aspect 0.89/0.87 vs 0.86/0.86).
+- Model refit from those numbers: H 0.51, ARM_TOP 0.35, ARM_ROLL 0.0775, PLAN_R 0.146, BACK_T 0.19, REC 0.22, a head narrower than the body (half width 0.232 above the arms, widening below into the body), back roll 0.079, seat 0.20, arms 0.125 thick, well cut with k 0.025. The face panel's lower boundary is now the chin's arc (its tails run down to the arm tops), which was the biggest shape error.
+- Ears rebuilt as flat fabric flaps (two 2.2 mm sheets 5 mm apart, bevel 1.6 mm, pink inner piece, slight curl) at x ±0.118, y 0.49, standing nearly upright.
+- `roomScene.setCamera(position, target, fov, roll)` (roll about the view axis; `?cam=` takes a 8th value) for reference-matched renders; sheets compared at the fitted cameras.
 ## 2026-12-07 baby-room: tiger-sofa model (procedural, from footages.local/sofa)
 
 - `app/babyRoom/models/tigerSofa.ts` `createTigerSofa()`: a child's armchair with a tiger face, built in code following the img2threejs process (spec + detail inventory + review log in `footages.local/sofa/tiger-sofa-spec.md`, comparison sheets per pass). Materials and colours from the real photo (grey-mauve semi-gloss leather, cream, matte face panel, off-white chin, gold cord, brown embroidery, brand "mloong").

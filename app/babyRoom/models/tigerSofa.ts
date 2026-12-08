@@ -12,18 +12,18 @@ import * as THREE from "three";
 
 // proportions fitted to the reference photos (footages.local/sofa/fit: cameras + shape by keypoints, then silhouettes)
 const W = 0.53;              // width
-const D = 0.505;             // depth
-const H = 0.504;             // back top
-const ARM_TOP = 0.305;
-const SEAT = 0.195;
-const ARM_T = 0.125;         // arm thickness (x)
-const BACK_T = 0.21;         // back thickness (z) at the seat
+const D = 0.5275;            // depth
+const H = 0.489;             // back top
+const ARM_TOP = 0.361;
+const SEAT = 0.191;
+const ARM_T = 0.145;         // arm thickness (x)
+const BACK_T = 0.195;        // back thickness (z) at the seat
 const BASE = 0.013;          // foot band height
 const RECLINE = 0.19;        // tan of the back front's recline
-const PLAN_R = 0.19;         // plan corner radius — large puffy arm outer curve
-const ARM_ROLL = 0.13;      // arm top roll radius — full fat roll
-const HEAD_R = 0.15;         // back's top corner radius, front view (a round head)
-const HEAD_HW = 0.238;       // the head's half width above the arms (narrower than the body)
+const PLAN_R = 0.1675;       // plan corner radius
+const ARM_ROLL = 0.104;      // arm top roll radius
+const HEAD_R = 0.13;         // back's top corner radius, front view (a round head)
+const HEAD_HW = 0.198;       // the head's half width above the arms (narrower than the body)
 
 const INNER = W / 2 - ARM_T;             // half width of the seat well
 const BACK_FRONT = -D / 2 + BACK_T;      // back's front plane at seat height (sheared coordinates)
@@ -571,7 +571,7 @@ const earShape = (r: number): THREE.Shape => {
 const makeEar = (side: number, grey: THREE.Material, pink: THREE.Material): THREE.Group => {
 	const g = new THREE.Group();
 	g.name = side < 0 ? "ear-left" : "ear-right";
-	const R = 0.072, TH = 0.0022;
+	const R = 0.0765, TH = 0.0022;
 	const outer = new THREE.Mesh(new THREE.ExtrudeGeometry(earShape(R), {
 		depth: TH, bevelEnabled: true, bevelThickness: 0.0016, bevelSize: 0.0016, bevelSegments: 2, curveSegments: 72,
 	}), grey);
@@ -591,7 +591,7 @@ const makeEar = (side: number, grey: THREE.Material, pink: THREE.Material): THRE
 
 	// the flap leans outward and its top curls back a little
 	// at the head's back, poking up above its top edge (the photos show them behind the head)
-	g.position.set(side * 0.13, 0.4485, -0.207);
+	g.position.set(side * 0.12, 0.4385, -0.207);
 	g.rotation.set(-0.03, side * 0.04, -side * 0.08);
 	return g;
 };

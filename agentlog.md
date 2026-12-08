@@ -1,3 +1,11 @@
+## 2026-12-08 baby-room: tiger-sofa shape refit + pixel-level overlay calibration
+
+- Shape parameters updated from fit_shape.py 10-round descent (IoU 91.8%/92.2% on photo masks A/B): D 0.5275, H 0.489, ARM_TOP 0.361, SEAT 0.191, ARM_T 0.145, BACK_T 0.195, RECLINE 0.19, PLAN_R 0.1675, ARM_ROLL 0.104, HEAD_R 0.13, HEAD_HW 0.198, ear R 0.0765 at y 0.4385.
+- fit_cameras.py SHAPE priors updated to current model (D 0.52, INNER 0.12, BF -0.065, REC 0.19); refit RMS 9.5px. cameras-refined.json updated.
+- Pixel overlay pipeline (`/tmp/br/overlay.py`): renders at calibrated camera size (1231×1277 / 1211×1299), strips studio floor shadow, draws green=render / magenta=reference contours, computes IoU. Best pixel IoU: A 83.4%, B 87.6%, TRELLIS 82.2%.
+- Remaining left-side offset (~30-40px in view A) traced to fit_shape silhouette ignoring camera roll; not a shape error.
+- fit_shape.py and fit_cameras.py SHAPE priors kept in sync with model constants.
+
 ## 2026-12-07 baby-room: tiger-sofa calibrated against a TRELLIS image-to-3D mesh
 
 - Ran the 3d-model skill's image-to-3D (TRELLIS-image-large, seed 1) on the front product photo: 114 s, 1.34 M triangles, vertex colour, `footages.local/sofa/trellis/tiger-sofa-trellis.glb`. Script: `~/work/pianist` `PianistWeb/tools/luminara-3d.py` with `Footages.local/tools`; the machine's numpy/cv2 python has no trimesh, so `dump_verts.py` (venv) writes `trellis-verts.npy` for the analysis side.

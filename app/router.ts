@@ -226,6 +226,11 @@ export const routes = [
 		component: () => import(/* webpackChunkName: "golden-line", */ "./views/golden-line.vue"),
 	},
 	{
+		path: "/documents/tree-eigen",
+		name: "Tree Eigen",
+		component: () => import(/* webpackChunkName: "tree-eigen", */ "./views/tree-eigen.vue"),
+	},
+	{
 		path: "/documents/drum-modes",
 		name: "Drum Modes",
 		component: () => import(/* webpackChunkName: "drum-modes", */ "./views/drum-modes.vue"),

@@ -44,8 +44,8 @@ const piping = (ctx: Pen, relief: boolean, color: string) => {
 // seatPattern in tigerSofa.ts). `side` is the orange panel's side seam: up the
 // arm's front/inner corner and back along the inner crest (coverSeam). The
 // orange wraps over the front edge down to `bottom` (~40 % of the apron); the
-// side seam drops straight down the apron from the seat corner into a rounded
-// turn. `edge` is the cover's outer edge, sewn to the side panel.
+// side seam starts there, leaning like the arm's corner, after a rounded turn.
+// `edge` is the cover's outer edge, sewn to the side panel.
 export interface SeatCover {
 	width: number;
 	height: number;
@@ -68,14 +68,19 @@ const cover = ({side, edge, bottom}: SeatCover): Pattern => (ctx, relief) => {
 		ctx.lineTo(last[0], last[1]);
 	};
 	const opening = (offset: number) => {
-		const pts = shifted(side, offset), x0 = side[0][0] + offset, y0 = bottom - offset;
+		// the side seam starts on the bottom edge; meet the horizontal seam at the
+		// shifted lines' intersection and round the corner off over TURN mm each way
+		const pts = shifted(side, offset), y0 = bottom - offset;
+		const dx = pts[1][0] - pts[0][0], dy = pts[1][1] - pts[0][1], l = Math.hypot(dx, dy);
+		const x0 = pts[0][0] + (y0 - pts[0][1]) * dx / dy;
+		const rest = pts.filter(p => Math.hypot(p[0] - x0, p[1] - y0) > TURN + 1);
 		ctx.beginPath();
 		ctx.moveTo(-1, y0);
 		ctx.lineTo(x0 - TURN, y0);
-		ctx.quadraticCurveTo(x0, y0, x0, y0 + TURN);
-		ctx.lineTo(pts[0][0], pts[0][1]);
-		smooth(pts);
-		ctx.lineTo(pts[pts.length - 1][0], 2000);
+		ctx.quadraticCurveTo(x0, y0, x0 + TURN * dx / l, y0 + TURN * dy / l);
+		ctx.lineTo(rest[0][0], rest[0][1]);
+		smooth(rest);
+		ctx.lineTo(rest[rest.length - 1][0], 2000);
 	};
 	opening(0);
 	ctx.lineTo(-1, 2000);

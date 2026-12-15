@@ -1,3 +1,12 @@
+## 2026-12-15 baby-room: smooth fan corners and even out the purple arm/back strip
+
+- Reshaped the shared arm/back ribs and used independent smooth falloffs for the bowed face instead of taking the minimum of competing weights. Removed diagonal highlights across the whiskers while retaining the leather finish. Continued the arm seam and topstitch along the curved join.
+- Rounded the orange wing above each arm (tip ±206, 347 mm), preserving the chin's lower edge and the embroidery positions. Checked the marked camera, both sides, room and photo views in Chrome. `footages.local/sofa/review-v7/arm-back-junction-v7.png` keeps the original `arm-back-junction.jpg` left panel and camera A crop, with the previous wing and new result alongside. Changed-file lint and isolated build passed.
+
+## 2026-12-15 baby-room: outer whisker clears the piping
+
+- In the face texture the orange band’s wings end at x ±200, 360 with the lower edge passing 4–7 mm under the outer whisker’s tip, so the third whisker sat on the gold piping. Moved the wings’ tip to ±210, 352 and the adjacent control to ±170, 344 — only the outermost stretch changes; the rest of the band, the purple margin elsewhere and the whiskers are untouched. Sheet `review-v6/outer-whisker.jpg` (reference / before / after at the eye-level camera).
+
 ## 2026-12-15 baby-room: copy-camera button
 
 - Toolbar button 复制机位 copies a link that reopens the exact view: the page's own query (`studio=1` …) plus `cam=x,y,z,tx,ty,tz,fov[,roll]` (positions to 0.1 mm, `view` dropped). `RoomScene.getCamera()` returns position, orbit target, fov and the roll relative to a plain `lookAt`, so `setCamera` round-trips it. Clipboard API with a `textarea` + `execCommand` fallback for plain-http LAN addresses, `prompt` as a last resort; a toast shows the copied `cam=`.

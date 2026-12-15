@@ -1,3 +1,10 @@
+## 2026-12-15 baby-room: rebuild the tiger sofa from sewn panels
+
+- Replaced the carved SDF with mirrored cubic B-spline lofts (`app/babyRoom/models/tigerSofa.ts`): the apron, seat and arm roll share a rim with the side gusset, the arched back starts on the seat edge, and a rolled sole and contact shadow follow the footprint. Bent padded ear flaps with pink inlays. No runtime photo or mesh downloads.
+- `tigerUpholstery.ts` paints colour and relief maps in pattern coordinates (piping, topstitches, grain, tiger embroidery and chin lettering). The face is confined to the front insert. `#/baby-room?view=sofa` and `#/baby-room?studio=1` frame the new model, including on portrait screens.
+- Matched Chrome renders against the two product masks, using `footages.local/sofa/fit/cameras.json` position/target/up/fov, floor and contact shadows hidden. Old → new silhouette IoU A 88.20% → 89.40%, B 92.72% → 95.18%. These are same-camera browser comparisons, not the earlier SDF fit scores. A still has a horizontal offset. Local sheet `footages.local/sofa/review-v4/before-after.jpg`, plus A/B/C, room, studio, mobile and rear renders.
+- Verified finite vertex attributes and paired panel edges above the sole to 1 µm, orbit and preset reset, no browser errors. Changed files pass ESLint. `yarn build --outDir /tmp/sofav3/build` passed (keeps local review data in `docs/`); full `yarn lint` still has four unrelated brace-style errors in ampliwist, cone-holonomy, drum-modes and fourier-disk.
+
 ## 2026-12-08 baby-room: tiger-sofa shape refit + pixel-level overlay calibration
 
 - Shape parameters updated from fit_shape.py 10-round descent (IoU 91.8%/92.2% on photo masks A/B): D 0.5275, H 0.489, ARM_TOP 0.361, SEAT 0.191, ARM_T 0.145, BACK_T 0.195, RECLINE 0.19, PLAN_R 0.1675, ARM_ROLL 0.104, HEAD_R 0.13, HEAD_HW 0.198, ear R 0.0765 at y 0.4385.

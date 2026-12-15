@@ -23,7 +23,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "door", label: "门口", position: [1.6, 1.6, 3.2], target: [0, 0.8, 0]},
 	{name: "corner", label: "墙角", position: [-1.7, 2.3, 1.5], target: [0.3, 0.6, -0.4]},
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
-	{name: "sofa", label: "沙发", position: [-0.55, 0.75, 0.1], target: [-1.15, 0.27, -0.95]},
+	{name: "sofa", label: "沙发", position: [-0.29, 0.68, -0.43], target: [-1.15, 0.245, -0.95]},
 ];
 
 
@@ -274,8 +274,19 @@ export class RoomScene {
 		const p = CAMERA_PRESETS.find(c => c.name === name);
 		if (!p)
 			return;
+		this.camera.fov = 50;
+		this.camera.updateProjectionMatrix();
 		this.camera.position.set(...p.position);
 		this.controls.target.set(...p.target);
+		if (name === "sofa") {
+			if (!this.shell.visible) {
+				this.camera.position.set(0.46, 0.68, 0.93);
+				this.controls.target.set(0, 0.245, 0);
+			}
+			// Leave room for both arms on a portrait screen.
+			const target = this.controls.target;
+			this.camera.position.sub(target).multiplyScalar(Math.max(1, 0.76 / this.camera.aspect)).add(target);
+		}
 		this.controls.update();
 		this.requestRender();
 	}

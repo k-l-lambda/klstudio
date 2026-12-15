@@ -49,7 +49,8 @@
 			this.room.addModel(sofa, studio ? {} : {position: [-1.15, 0, -0.95], rotationY: 0.55});
 
 			// ?view=top opens a camera preset; ?cam=x,y,z,tx,ty,tz[,fov[,roll]] sets the camera exactly
-			const view = query.view;
+			this.room.resize(stage.clientWidth, stage.clientHeight);
+			const view = query.view ?? (studio ? "sofa" : "door");
 			if (typeof view === "string" && CAMERA_PRESETS.some(p => p.name === view))
 				this.setPreset(view);
 			if (typeof query.cam === "string") {
@@ -60,7 +61,6 @@
 
 			this.observer = new ResizeObserver(() => this.room?.resize(stage.clientWidth, stage.clientHeight));
 			this.observer.observe(stage);
-			this.room.resize(stage.clientWidth, stage.clientHeight);
 
 			// for debugging in the console
 			(window as any).babyRoom = this.room;

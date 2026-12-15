@@ -23,13 +23,14 @@ const fill = (ctx: Pen, color: string) => {
 };
 
 const seam = (ctx: Pen, relief: boolean) => {
-	stroke(ctx, relief ? "#707070" : "#51303e24", 5);
-	stroke(ctx, relief ? "#323232" : "#481d3270", 1.4);
-	stroke(ctx, relief ? "#151515" : "#37112480", 0.55);
+	// A shallow, soft groove: the product shots show barely any colour change.
+	stroke(ctx, relief ? "#787878" : "#51303e0e", 5);
+	stroke(ctx, relief ? "#606060" : "#481d3226", 1.4);
+	stroke(ctx, relief ? "#545454" : "#3711242a", 0.55);
 };
 
 const stitches = (ctx: Pen, relief: boolean) => {
-	stroke(ctx, relief ? "#555" : "#50243066", 1.05, [2.6, 1.5]);
+	stroke(ctx, relief ? "#6a6a6a" : "#50243024", 1.05, [2.6, 1.5]);
 	stroke(ctx, relief ? "#ddd" : silk, 0.67, [2.2, 1.9]);
 };
 
@@ -67,14 +68,15 @@ const cover: Pattern = (ctx, relief) => {
 
 const face: Pattern = (ctx, relief) => {
 	ctx.translate(240, -190);
-	// Topstitch the curved edge of the head, inside the roll of the crown.
+	// Topstitch the curved edge of the head, inside the roll of the crown: a
+	// quarter ellipse each side, like the crown's own outline.
 	for (const inset of [0, 4]) {
 		ctx.save();
 		ctx.scale(1 - inset / 224, 1);
 		ctx.beginPath();
 		ctx.moveTo(-231, 311);
-		ctx.bezierCurveTo(-211, 424 - inset, -151, 475 - inset, 0, 475 - inset);
-		ctx.bezierCurveTo(151, 475 - inset, 211, 424 - inset, 231, 311);
+		ctx.bezierCurveTo(-231, 397 - inset, -128, 466 - inset, 0, 466 - inset);
+		ctx.bezierCurveTo(128, 466 - inset, 231, 397 - inset, 231, 311);
 		if (inset)
 			stitches(ctx, relief);
 		else
@@ -83,26 +85,31 @@ const face: Pattern = (ctx, relief) => {
 	}
 	// The chin and the two lower lobes are tangent to the inner arm panels.
 	ctx.beginPath();
-	ctx.moveTo(-130, 295);
-	ctx.bezierCurveTo(-110, 267, -118, 214, -103, 211);
+	ctx.moveTo(-128, 275);
+	ctx.bezierCurveTo(-113, 250, -118, 214, -103, 211);
 	ctx.quadraticCurveTo(0, 208, 103, 211);
-	ctx.bezierCurveTo(118, 214, 110, 267, 130, 295);
-	ctx.lineTo(0, 368);
+	ctx.bezierCurveTo(118, 214, 113, 250, 128, 275);
+	ctx.lineTo(0, 400);
 	ctx.closePath();
 	fill(ctx, relief ? "#909090" : ivory);
 	seam(ctx, relief);
 	stitches(ctx, relief);
+	// Orange band: its top edge is a circular arc (centre y 200, r 256); its lower
+	// edge, the chin arc, sags 63 mm between the arms as in the product photos.
 	ctx.beginPath();
 	ctx.moveTo(-213, 342);
-	ctx.bezierCurveTo(-168, 340, -146, 322, -130, 295);
-	ctx.bezierCurveTo(-48, 352, 48, 352, 130, 295);
-	ctx.bezierCurveTo(146, 322, 168, 340, 213, 342);
-	ctx.bezierCurveTo(177, 423, 103, 456, 0, 456);
-	ctx.bezierCurveTo(-103, 456, -177, 423, -213, 342);
+	ctx.bezierCurveTo(-166, 338, -141, 307, -128, 275);
+	ctx.bezierCurveTo(-32, 359, 32, 359, 128, 275);
+	ctx.bezierCurveTo(141, 307, 166, 338, 213, 342);
+	ctx.bezierCurveTo(165.5, 413, 85.6, 456, 0, 456);
+	ctx.bezierCurveTo(-85.6, 456, -165.5, 413, -213, 342);
 	ctx.closePath();
 	fill(ctx, relief ? "#909090" : vanilla);
 	piping(ctx, relief, "#d5ae74");
+	embroidery(ctx, relief);
+};
 
+const embroidery: Pattern = (ctx, relief) => {
 	const bar = (x: number, y: number, dx: number, dy: number, bow: number, width: number) => {
 		ctx.beginPath();
 		ctx.moveTo(x - dx, y - dy);
@@ -184,8 +191,11 @@ const makeGrain = () => {
 	return tile;
 };
 
+// Smooth sealed leather over a fine grain, including the orange and white inserts.
+const leather = {roughness: 0.37, clearcoat: 0.36, clearcoatRoughness: 0.27, envMapIntensity: 0.44};
+
 let grain: HTMLCanvasElement;
-const fabric = (w: number, h: number, pattern: Pattern, size = 1024, roughness = 0.52) => {
+const fabric = (w: number, h: number, pattern: Pattern, size = 1024) => {
 	grain = grain || makeGrain();
 	const paint = (relief: boolean) => {
 		const canvas = document.createElement("canvas");
@@ -203,7 +213,7 @@ const fabric = (w: number, h: number, pattern: Pattern, size = 1024, roughness =
 		ctx.fillStyle = ctx.createPattern(grain, "repeat")!;
 		for (const scale of [0.42, 1.6]) {
 			ctx.save();
-			ctx.globalAlpha = scale < 1 ? (relief ? 0.13 : 0.11) : 0.04;
+			ctx.globalAlpha = scale < 1 ? (relief ? 0.065 : 0.055) : 0.021;
 			ctx.scale(scale, scale);
 			ctx.fillRect(0, 0, w / scale, h / scale);
 			ctx.restore();
@@ -216,13 +226,36 @@ const fabric = (w: number, h: number, pattern: Pattern, size = 1024, roughness =
 	};
 	return new THREE.MeshPhysicalMaterial({
 		map: paint(false), bumpMap: paint(true), bumpScale: 0.0011, vertexColors: true,
-		roughness, clearcoat: 0.14, clearcoatRoughness: 0.38, envMapIntensity: 0.34,
+		...leather,
 	});
+};
+
+// Reuse the embroidery paths as a finish mask: red controls clearcoat and
+// green controls roughness. Thread should stay dark as a highlight passes by.
+const faceLeather = () => {
+	const material = fabric(480, 300, face, 2048);
+	const canvas = document.createElement("canvas");
+	canvas.width = canvas.height = 1024;
+	const ctx = canvas.getContext("2d")!;
+	ctx.setTransform(canvas.width / 480, 0, 0, -canvas.height / 300, 0, canvas.height);
+	ctx.lineJoin = ctx.lineCap = "round";
+	ctx.translate(240, -190);
+	embroidery(ctx, false);
+	ctx.resetTransform();
+	ctx.globalCompositeOperation = "source-in";
+	ctx.fillStyle = "#00d000";
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	ctx.globalCompositeOperation = "destination-over";
+	ctx.fillStyle = `rgb(255, ${Math.round(255 * leather.roughness)}, 0)`;
+	ctx.fillRect(0, 0, canvas.width, canvas.height);
+	material.roughness = 1;
+	material.clearcoatMap = material.roughnessMap = new THREE.CanvasTexture(canvas);
+	return material;
 };
 
 export const upholstery = (armEdge: [number, number, number][]) => ({
 	seat: fabric(365, 518, cover, 2048),
-	face: fabric(480, 300, face, 2048, 0.68),
+	face: faceLeather(),
 	side: fabric(500, 360, (ctx, relief) => {
 		for (const offset of [0, 4]) {
 			ctx.beginPath();
@@ -244,5 +277,5 @@ export const upholstery = (armEdge: [number, number, number][]) => ({
 		ctx.ellipse(68, 60, 60, 53, 0, 0, 2 * Math.PI);
 		stitches(ctx, relief);
 	}, 512),
-	foot: new THREE.MeshStandardMaterial({color: 0xf4ece5, roughness: 0.65, envMapIntensity: 0.24}),
+	foot: new THREE.MeshPhysicalMaterial({color: 0xf4ece5, ...leather}),
 });

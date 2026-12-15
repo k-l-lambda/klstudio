@@ -14,33 +14,39 @@ type UV = (u: number, v: number, p: Point) => [number, number];
 type Shade = (u: number, v: number, p: Point) => number;
 /* eslint-enable no-unused-vars */
 
-// Sections across the apron, seat and arm roll. The tight triple at the bottom of
-// the well keeps the seat/arm junction tucked in while the foam swells above it.
+// Sections across the apron, seat and arm roll. On the real chair the orange
+// leather wraps continuously from the flat seat up the inside of each arm.
 const apron = (y: number, inset: number): Row => [
 	[0, y, 252 - inset], [66, y, 252 - inset], [100, y, 251 - inset], [116, y, 250 - inset], [128, y, 249 - inset],
 	[145, y, 248 - inset], [160, y, 246 - inset], [174, y, 243 - inset], [188, y, 239 - inset], [205, y, 233 - inset], [222 - inset * 0.6, y, 222 - inset],
 ];
 
 const well = (z: number, y: number, h: number, sweep: number): Row => [
-	[0, y, z], [78, y, z], [117, y - 3, z], [124, y - 6, z], [125, y + 5, z], [127, h - 63, z - 2],
+	[0, y, z], [64, y, z], [100, y, z], [121, y + 5, z], [126, y + 26, z], [127, h - 63, z - 2],
 	[133, h - 31, z - 5], [146, h - 9, z - 10], [168, h + 3, z - 16], [204, h + 2, z - 22], [231, h - 15, z - sweep],
 ];
 
 const lower: Row[] = [
 	apron(9, 6), apron(16, 2), apron(86, 0), apron(139, 0),
 	[[0, 165, 252], [66, 165, 252], [100, 165, 251], [116, 165, 250], [129, 166, 249], [145, 170, 248], [160, 178, 246], [174, 188, 243], [189, 197, 238], [206, 202, 230], [222, 202, 220]],
-	[[0, 198, 245], [72, 198, 245], [110, 197, 244], [118, 196, 244], [127, 200, 242], [141, 216, 240], [152, 240, 236], [166, 257, 232], [184, 268, 226], [206, 270, 216], [224, 265, 204]],
-	[[0, 206, 212], [76, 206, 212], [113, 203, 212], [119, 201, 213], [120, 211, 218], [123, 259, 217], [132, 298, 206], [148, 316, 196], [174, 325, 189], [205, 323, 181], [229, 306, 165]],
+	[[0, 198, 245], [68, 198, 245], [103, 198, 244], [119, 199, 244], [127, 204, 242], [141, 216, 240], [152, 240, 236], [166, 257, 232], [184, 268, 226], [206, 270, 216], [224, 265, 204]],
+	[[0, 206, 212], [64, 206, 212], [98, 206, 212], [117, 210, 213], [123, 226, 215], [126, 259, 214], [132, 298, 206], [148, 316, 196], [174, 325, 189], [205, 323, 181], [229, 306, 165]],
 	well(154, 208, 340, 36), well(51, 207, 340, 31), well(-33, 205, 336, 30),
-	[[0, 199, -58], [78, 199, -59], [118, 199, -62], [127, 199, -63], [127, 207, -64], [131, 269, -82], [136, 289, -91], [148, 309, -100], [169, 322, -108], [201, 326, -116], [230, 315, -126]],
+	[[0, 199, -58], [68, 199, -59], [105, 199, -61], [124, 203, -63], [129, 222, -68], [131, 269, -82], [136, 289, -91], [148, 309, -100], [169, 322, -108], [201, 326, -116], [230, 315, -126]],
 ];
 
 // The back starts on the very same seat edge. The intermediate ribs fan out
 // from the chair well before turning over the arched crown onto the reverse.
-const arch = (z: number, drop: number, end: number): Row => [
-	[0, 487 - drop, z], [48, 485 - drop, z], [92, 478 - drop, z], [128, 468 - drop, z], [158, 453 - drop, z],
-	[181, 434 - drop, z], [198, 414 - drop, (z * 2 + end) / 3], [211, 395 - drop, (z + end) / 2], [221, 376 - drop, (z + end * 2) / 3], [228, 355 - drop, end], [234, 320 - drop, end],
-];
+// The crown seen from the front is close to a half ellipse (exponent 1.9), fitted
+// to the product photos: rounder at the shoulders than a squared-off box.
+const dome = (x: number, half: number, base: number, top: number): number =>
+	base + (top - base) * (1 - (x / half) ** 1.9) ** (1 / 1.9);
+const ARCH_X = [0, 48, 92, 128, 158, 181, 198, 211, 221, 228, 234];
+const arch = (z: number, drop: number, end: number): Row => ARCH_X.map((x, i) =>
+	[x, dome(x, 234, 320 - drop, 476 - drop), i < 6 ? z : i > 8 ? end : z + (end - z) * (i - 5) / 4]);
+const FRONT_X = [0, 49, 90, 120, 151, 172, 191, 205, 216, 223, 232];
+const FRONT_Z = [-126, -127, -129, -130, -132, -133, -135, -137, -139, -142, -146];
+const brow: Row = FRONT_X.map((x, i) => [x, dome(x, 232, 320, 458), FRONT_Z[i]]);
 const rear = (y: number, inset: number): Row => [
 	[0, y, -249 + inset], [52, y, -249 + inset], [94, y, -248 + inset], [122, y, -246 + inset], [144, y, -243 + inset],
 	[164, y, -238 + inset], [180, y, -232 + inset], [194, y, -225 + inset], [206, y, -216 + inset], [218, y, -205 + inset], [229 - inset * 0.7, y, -190 + inset],
@@ -49,7 +55,7 @@ const back: Row[] = [
 	lower[10],
 	[[0, 226, -62], [69, 226, -63], [101, 226, -65], [115, 229, -68], [119, 247, -74], [123, 280, -84], [133, 304, -92], [148, 322, -101], [170, 333, -111], [202, 337, -120], [230, 317, -135]],
 	[[0, 345, -90], [60, 345, -92], [96, 341, -95], [116, 335, -96], [128, 332, -98], [140, 334, -101], [154, 348, -107], [172, 359, -114], [192, 364, -123], [215, 349, -132], [231, 319, -140]],
-	[[0, 469, -126], [49, 468, -127], [90, 462, -129], [120, 453, -130], [151, 440, -132], [172, 425, -133], [191, 405, -135], [205, 386, -137], [216, 368, -139], [223, 351, -142], [232, 320, -146]],
+	brow,
 	arch(-154, 0, -152), arch(-191, 2, -162), arch(-229, 23, -173),
 	[[0, 419, -246], [49, 418, -246], [92, 414, -245], [126, 406, -243], [153, 393, -239], [174, 374, -234], [190, 353, -229], [203, 330, -221], [214, 304, -213], [222, 280, -203], [228, 260, -193]],
 	rear(186, 0), rear(85, 0), rear(16, 2), rear(9, 6),
@@ -155,7 +161,9 @@ const falloff = (x: number) => Math.exp(-Math.abs(x));
 const ground = (y: number) => 1 - 0.4 * falloff(y / 29);
 const seatShadow = (u: number, v: number, [, y]: Point) => {
 	const well = Math.min(1, Math.max(0, (v - 4) / 2));
-	return ground(y) * (1 - well * (0.54 * falloff((u - 3.25) / 1.1) + 0.17 * falloff((u - 3) / 4)))
+	// Broad occlusion from the arm, not a dark crease along the bend.
+	const arm = Math.exp(-(((u - 3.4) / 2.4) ** 2));
+	return ground(y) * (1 - 0.23 * well * arm)
 		* (1 - 0.65 * falloff((10 - v) / 0.85)) * (1 - 0.12 * falloff((10 - u) / 0.2));
 };
 
@@ -216,12 +224,12 @@ const ear = () => {
 		const [r, depth] = spline(section, v, false);
 		const a = Math.PI * u / 6;
 		const x = 69 * r * Math.cos(a), y = 56 * r * Math.sin(a);
-		return [126 + x + 0.18 * y, 460 + y - 0.31 * x, -183 + depth - 0.08 * x - 0.003 * y * y + 0.001 * x * x];
+		return [126 + x + 0.18 * y, 455 + y - 0.31 * x, -183 + depth - 0.08 * x - 0.003 * y * y + 0.001 * x * x];
 	};
 	return patch(12, 8, flap, (u, v) => {
 		const r = v < 3 ? 0.495 : spline(section, v, false)[0] * 0.49;
 		return [0.5 + r * Math.cos(Math.PI * u / 6), 0.5 + r * Math.sin(Math.PI * u / 6)];
-	}, (u, v, [, y]) => 1 - 0.3 * falloff((v - 5) / 0.7) - 0.33 * falloff((y - 463) / 18));
+	}, (u, v, [, y]) => 1 - 0.3 * falloff((v - 5) / 0.7) - 0.33 * falloff((y - 458) / 18));
 };
 
 export const createTigerSofa = (): THREE.Group => {

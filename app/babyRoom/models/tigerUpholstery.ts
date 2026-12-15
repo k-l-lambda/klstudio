@@ -40,30 +40,57 @@ const piping = (ctx: Pen, relief: boolean, color: string) => {
 	stroke(ctx, relief ? "#ccc" : "#fff8dd88", 0.7);
 };
 
-const cover: Pattern = (ctx, relief) => {
+// The seat cover, drawn in its chord-length pattern coordinates (mm; see
+// seatPattern in tigerSofa.ts). `side` is the orange panel's side seam: up the
+// arm's front/inner corner and back along the inner crest (coverSeam). The
+// orange wraps over the front edge down to `bottom` (~40 % of the apron); the
+// side seam drops straight down the apron from the seat corner into a rounded
+// turn. `edge` is the cover's outer edge, sewn to the side panel.
+export interface SeatCover {
+	width: number;
+	height: number;
+	bottom: number;
+	side: [number, number][];
+	edge: [number, number][];
+}
+const TURN = 16;
+const cover = ({side, edge, bottom}: SeatCover): Pattern => (ctx, relief) => {
+	// shift each point by `offset` to the purple side (right of the direction of travel)
+	const shifted = (pts: [number, number][], offset: number): [number, number][] => pts.map((p, i) => {
+		const a = pts[Math.max(0, i - 1)], b = pts[Math.min(pts.length - 1, i + 1)];
+		const dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy) || 1;
+		return [p[0] + offset * dy / l, p[1] - offset * dx / l];
+	});
+	const smooth = (pts: [number, number][]) => {
+		for (let i = 1; i < pts.length - 1; i++)
+			ctx.quadraticCurveTo(pts[i][0], pts[i][1], (pts[i][0] + pts[i + 1][0]) / 2, (pts[i][1] + pts[i + 1][1]) / 2);
+		const last = pts[pts.length - 1];
+		ctx.lineTo(last[0], last[1]);
+	};
 	const opening = (offset: number) => {
+		const pts = shifted(side, offset), x0 = side[0][0] + offset, y0 = bottom - offset;
 		ctx.beginPath();
-		ctx.moveTo(-1, 178 - offset);
-		ctx.lineTo(90, 178 - offset);
-		ctx.bezierCurveTo(131, 178 - offset, 141, 186 - offset, 185, 212 - offset);
-		ctx.bezierCurveTo(234 + offset, 241, 264 + offset, 268, 264 + offset, 327);
-		ctx.lineTo(264 + offset, 520);
+		ctx.moveTo(-1, y0);
+		ctx.lineTo(x0 - TURN, y0);
+		ctx.quadraticCurveTo(x0, y0, x0, y0 + TURN);
+		ctx.lineTo(pts[0][0], pts[0][1]);
+		smooth(pts);
+		ctx.lineTo(pts[pts.length - 1][0], 2000);
 	};
 	opening(0);
-	ctx.lineTo(-1, 520);
+	ctx.lineTo(-1, 2000);
 	fill(ctx, relief ? "#808080" : vanilla);
 	opening(0);
 	seam(ctx, relief);
 	opening(3.8);
 	stitches(ctx, relief);
-	ctx.beginPath();
-	ctx.moveTo(364.5, 0);
-	ctx.lineTo(364.5, 518);
-	seam(ctx, relief);
-	ctx.beginPath();
-	ctx.moveTo(360, 0);
-	ctx.lineTo(360, 518);
-	stitches(ctx, relief);
+	for (const [inset, draw] of [[0.5, seam], [4.5, stitches]] as const) {
+		const pts = shifted(edge, -inset);
+		ctx.beginPath();
+		ctx.moveTo(pts[0][0], pts[0][1]);
+		smooth(pts);
+		draw(ctx, relief);
+	}
 };
 
 const face: Pattern = (ctx, relief) => {
@@ -75,8 +102,8 @@ const face: Pattern = (ctx, relief) => {
 		ctx.scale(1 - inset / 224, 1);
 		ctx.beginPath();
 		ctx.moveTo(-231, 311);
-		ctx.bezierCurveTo(-231, 397 - inset, -128, 466 - inset, 0, 466 - inset);
-		ctx.bezierCurveTo(128, 466 - inset, 231, 397 - inset, 231, 311);
+		ctx.bezierCurveTo(-231, 412 - inset, -128, 486 - inset, 0, 486 - inset);
+		ctx.bezierCurveTo(128, 486 - inset, 231, 412 - inset, 231, 311);
 		if (inset)
 			stitches(ctx, relief);
 		else
@@ -94,20 +121,29 @@ const face: Pattern = (ctx, relief) => {
 	fill(ctx, relief ? "#909090" : ivory);
 	seam(ctx, relief);
 	stitches(ctx, relief);
-	// Orange band: its top edge is a circular arc (centre y 200, r 256); its lower
+	// Orange band: its top edge is a circular arc (centre y 200, r 256) ending at
+	// x ±200, leaving a purple margin round the head as in the photos; its lower
 	// edge, the chin arc, sags 63 mm between the arms as in the product photos.
 	ctx.beginPath();
-	ctx.moveTo(-213, 342);
-	ctx.bezierCurveTo(-166, 338, -141, 307, -128, 275);
+	ctx.moveTo(-200, 360);
+	ctx.bezierCurveTo(-158, 350, -139, 309, -128, 275);
 	ctx.bezierCurveTo(-32, 359, 32, 359, 128, 275);
-	ctx.bezierCurveTo(141, 307, 166, 338, 213, 342);
-	ctx.bezierCurveTo(165.5, 413, 85.6, 456, 0, 456);
-	ctx.bezierCurveTo(-85.6, 456, -165.5, 413, -213, 342);
+	ctx.bezierCurveTo(139, 309, 158, 350, 200, 360);
+	ctx.bezierCurveTo(151.4, 420.8, 77.8, 456, 0, 456);
+	ctx.bezierCurveTo(-77.8, 456, -151.4, 420.8, -200, 360);
 	ctx.closePath();
 	fill(ctx, relief ? "#909090" : vanilla);
 	piping(ctx, relief, "#d5ae74");
 	embroidery(ctx, relief);
 };
+
+// Knots on each nose lobe, mm from the lobe centre (+x outward, +y up). Traced
+// from both product photos through their fitted cameras; the four mirrored lobes
+// agree to 0.65 mm.
+const NOSE_DOTS = [
+	[-21.4, -7.3], [-2.9, -2.2], [-12.1, -11.6], [-1.6, -13.9], [8.8, -12.4], [17.2, -6.3], [20.0, 2.1],
+	[7.5, 2.1], [14.5, 10.4], [5.4, 13.6], [-4.8, 13.2], [-15.5, 10.9], [-15.1, 1.3],
+];
 
 const embroidery: Pattern = (ctx, relief) => {
 	const bar = (x: number, y: number, dx: number, dy: number, bow: number, width: number) => {
@@ -141,10 +177,9 @@ const embroidery: Pattern = (ctx, relief) => {
 	fill(ctx, relief ? "#b0b0b0" : "#e6d8da");
 	piping(ctx, relief, silk);
 	for (const s of [-1, 1]) {
-		for (let i = 0; i < 13; i++) {
-			const a = i * Math.PI / 5, r = i < 10 ? 15 : 6;
+		for (const [dx, dy] of NOSE_DOTS) {
 			ctx.beginPath();
-			ctx.arc(s * (36 + r * 1.22 * Math.cos(a)), 376 + r * Math.sin(a + (i < 10 ? 0 : i * 1.5)), 1.85, 0, 2 * Math.PI);
+			ctx.arc(s * (38 + dx), 376 + dy, 2.1, 0, 2 * Math.PI);
 			fill(ctx, relief ? "#dedede" : "#542929");
 		}
 	}
@@ -200,9 +235,9 @@ const fabric = (w: number, h: number, pattern: Pattern, size = 1024) => {
 	const paint = (relief: boolean) => {
 		const canvas = document.createElement("canvas");
 		canvas.width = size;
-		canvas.height = size;
+		canvas.height = h > 1.5 * w ? size * 2 : size;
 		const ctx = canvas.getContext("2d")!;
-		ctx.setTransform(size / w, 0, 0, -size / h, 0, size);
+		ctx.setTransform(canvas.width / w, 0, 0, -canvas.height / h, 0, canvas.height);
 		ctx.lineJoin = ctx.lineCap = "round";
 		ctx.fillStyle = relief ? "#808080" : lilac;
 		ctx.fillRect(0, 0, w, h);
@@ -253,8 +288,8 @@ const faceLeather = () => {
 	return material;
 };
 
-export const upholstery = (armEdge: [number, number, number][]) => ({
-	seat: fabric(365, 518, cover, 2048),
+export const upholstery = (armEdge: [number, number, number][], seatCover: SeatCover) => ({
+	seat: fabric(seatCover.width, seatCover.height, cover(seatCover), 2048),
 	face: faceLeather(),
 	side: fabric(500, 360, (ctx, relief) => {
 		for (const offset of [0, 4]) {

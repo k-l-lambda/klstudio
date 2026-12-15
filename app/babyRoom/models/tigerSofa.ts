@@ -22,39 +22,40 @@ const apron = (y: number, inset: number): Row => [
 ];
 
 const well = (z: number, y: number, h: number, sweep: number): Row => [
-	[0, y, z], [64, y, z], [100, y, z], [121, y + 5, z], [126, y + 26, z], [127, h - 63, z - 2],
-	[133, h - 31, z - 5], [146, h - 9, z - 10], [168, h + 3, z - 16], [204, h + 2, z - 22], [231, h - 15, z - sweep],
+	[0, y, z], [60, y, z], [92, y, z], [110, y + 5, z], [115, y + 26, z], [130, h - 63, z - 2],
+	[138, h - 31, z - 5], [149, h - 9, z - 10], [170, h + 3, z - 16], [204, h + 2, z - 22], [231, h - 15, z - sweep],
 ];
 
 const lower: Row[] = [
 	apron(9, 6), apron(16, 2), apron(86, 0), apron(139, 0),
 	[[0, 165, 252], [66, 165, 252], [100, 165, 251], [116, 165, 250], [129, 166, 249], [145, 170, 248], [160, 178, 246], [174, 188, 243], [189, 197, 238], [206, 202, 230], [222, 202, 220]],
-	[[0, 198, 245], [68, 198, 245], [103, 198, 244], [119, 199, 244], [127, 204, 242], [141, 216, 240], [152, 240, 236], [166, 257, 232], [184, 268, 226], [206, 270, 216], [224, 265, 204]],
-	[[0, 206, 212], [64, 206, 212], [98, 206, 212], [117, 210, 213], [123, 226, 215], [126, 259, 214], [132, 298, 206], [148, 316, 196], [174, 325, 189], [205, 323, 181], [229, 306, 165]],
+	[[0, 196, 249], [68, 196, 249], [103, 196, 248], [119, 197, 247], [127, 203, 244], [141, 216, 240], [152, 240, 236], [166, 257, 232], [184, 268, 226], [206, 270, 216], [224, 265, 204]],
+	[[0, 206, 218], [60, 206, 218], [92, 206, 218], [110, 210, 219], [116, 226, 220], [128, 259, 216], [135, 298, 207], [149, 316, 197], [175, 325, 189], [205, 323, 181], [229, 306, 165]],
 	well(154, 208, 340, 36), well(51, 207, 340, 31), well(-33, 205, 336, 30),
-	[[0, 199, -58], [68, 199, -59], [105, 199, -61], [124, 203, -63], [129, 222, -68], [131, 269, -82], [136, 289, -91], [148, 309, -100], [169, 322, -108], [201, 326, -116], [230, 315, -126]],
+	[[0, 199, -58], [64, 199, -59], [96, 199, -61], [112, 203, -63], [117, 222, -68], [131, 262, -82], [139, 286, -91], [150, 309, -100], [170, 336, -100], [201, 341, -106], [230, 328, -116]],
 ];
 
 // The back starts on the very same seat edge. The intermediate ribs fan out
 // from the chair well before turning over the arched crown onto the reverse.
 // The crown seen from the front is close to a half ellipse (exponent 1.9), fitted
-// to the product photos: rounder at the shoulders than a squared-off box.
+// to the product photos: rounder at the shoulders than a squared-off box. The
+// real chair stands taller than the product renders: top 496 mm.
 const dome = (x: number, half: number, base: number, top: number): number =>
 	base + (top - base) * (1 - (x / half) ** 1.9) ** (1 / 1.9);
 const ARCH_X = [0, 48, 92, 128, 158, 181, 198, 211, 221, 228, 234];
 const arch = (z: number, drop: number, end: number): Row => ARCH_X.map((x, i) =>
-	[x, dome(x, 234, 320 - drop, 476 - drop), i < 6 ? z : i > 8 ? end : z + (end - z) * (i - 5) / 4]);
+	[x, dome(x, 234, 320 - drop, 496 - drop), i < 6 ? z : i > 8 ? end : z + (end - z) * (i - 5) / 4]);
 const FRONT_X = [0, 49, 90, 120, 151, 172, 191, 205, 216, 223, 232];
 const FRONT_Z = [-126, -127, -129, -130, -132, -133, -135, -137, -139, -142, -146];
-const brow: Row = FRONT_X.map((x, i) => [x, dome(x, 232, 320, 458), FRONT_Z[i]]);
+const brow: Row = FRONT_X.map((x, i) => [x, dome(x, 232, 320, 478), FRONT_Z[i]]);
 const rear = (y: number, inset: number): Row => [
 	[0, y, -249 + inset], [52, y, -249 + inset], [94, y, -248 + inset], [122, y, -246 + inset], [144, y, -243 + inset],
 	[164, y, -238 + inset], [180, y, -232 + inset], [194, y, -225 + inset], [206, y, -216 + inset], [218, y, -205 + inset], [229 - inset * 0.7, y, -190 + inset],
 ];
 const back: Row[] = [
 	lower[10],
-	[[0, 226, -62], [69, 226, -63], [101, 226, -65], [115, 229, -68], [119, 247, -74], [123, 280, -84], [133, 304, -92], [148, 322, -101], [170, 333, -111], [202, 337, -120], [230, 317, -135]],
-	[[0, 345, -90], [60, 345, -92], [96, 341, -95], [116, 335, -96], [128, 332, -98], [140, 334, -101], [154, 348, -107], [172, 359, -114], [192, 364, -123], [215, 349, -132], [231, 319, -140]],
+	[[0, 226, -62], [64, 226, -63], [95, 226, -65], [109, 229, -68], [115, 247, -74], [127, 280, -84], [137, 306, -92], [150, 328, -101], [170, 351, -114], [202, 358, -123], [230, 337, -136]],
+	[[0, 345, -90], [60, 345, -92], [96, 341, -95], [116, 335, -96], [128, 332, -98], [140, 334, -101], [154, 348, -107], [172, 372, -116], [192, 378, -125], [215, 364, -133], [231, 334, -141]],
 	brow,
 	arch(-154, 0, -152), arch(-191, 2, -162), arch(-229, 23, -173),
 	[[0, 419, -246], [49, 418, -246], [92, 414, -245], [126, 406, -243], [153, 393, -239], [174, 374, -234], [190, 353, -229], [203, 330, -221], [214, 304, -213], [222, 280, -203], [228, 260, -193]],
@@ -122,15 +123,77 @@ const gusset: Sample = (u, v) => {
 	return sideSurface(u, v);
 };
 
-const interpolate = (values: number[], t: number): number => {
-	const i = Math.min(Math.floor(t), values.length - 2);
-	return values[i] + (values[i + 1] - values[i]) * (t - i);
+// Pattern coordinates of the seat cover in mm: chord length along each grid row
+// (across, from the centre line) and along each grid column (along, from the
+// floor), on the mesh's own 1/8 grid. Distances on the leather stay true where
+// the arm turns, so seams and stitches keep their size there.
+const SEAT_GRID = 8;
+// the orange covers the apron down to this row (model y ≈ 124, ~40 % of the front)
+const APRON_V = 2.72;
+type PatternPoint = [number, number];
+interface SeatPattern {
+	at: (u: number, v: number) => PatternPoint;   // eslint-disable-line no-unused-vars
+	width: number;
+	height: number;
+}
+const seatPattern = (): SeatPattern => {
+	const n = 10 * SEAT_GRID + 1;
+	const dist = (a: Point, b: Point) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+	const p = Array.from({length: n}, (_, j) => Array.from({length: n}, (_, i) => seat(i / SEAT_GRID, j / SEAT_GRID)));
+	const A = p.map(row => row.map(() => 0)), L = p.map(row => row.map(() => 0));
+	for (let j = 0; j < n; j++) {
+		for (let i = 1; i < n; i++) {
+			A[j][i] = A[j][i - 1] + dist(p[j][i], p[j][i - 1]);
+			L[i][j] = L[i - 1][j] + dist(p[i][j], p[i - 1][j]);
+		}
+	}
+	const at = (u: number, v: number): PatternPoint => {
+		const x = Math.min(u * SEAT_GRID, n - 1 - 1e-9), y = Math.min(v * SEAT_GRID, n - 1 - 1e-9);
+		const i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j;
+		const mix = (T: number[][]) => (T[j][i] * (1 - fx) + T[j][i + 1] * fx) * (1 - fy) + (T[j + 1][i] * (1 - fx) + T[j + 1][i + 1] * fx) * fy;
+		return [mix(A), mix(L)];
+	};
+	return {at, width: Math.ceil(Math.max(...A.map(r => r[n - 1]))), height: Math.ceil(Math.max(...L[n - 1]))};
 };
 
-// Approximate flattened distances across and along the upholstery, in mm.
-const across = [0, 68, 103, 119, 135, 166, 209, 264, 297, 332, 365];
-const along = [0, 13, 76, 130, 158, 196, 240, 304, 406, 491, 518];
-const seatUV: UV = (u, v) => [interpolate(across, u) / 365, interpolate(along, v) / 518];
+// The orange cover's side seam, in pattern mm (across, along). It runs where the
+// leather turns most sharply: first the corner between the arm's front and its
+// inner wall (surface normal halfway between +z and −x), then back along the
+// crest between the inner wall and the arm top (halfway between −x and +y).
+// Derived from the surface, so it follows any change of the arm's shape.
+const seatNormal = (u: number, v: number): Point => {
+	const h = 1e-3, p = seat(u, v), pu = seat(u + h, v), pv = seat(u, v + h);
+	const a = [pu[0] - p[0], pu[1] - p[1], pu[2] - p[2]], b = [pv[0] - p[0], pv[1] - p[1], pv[2] - p[2]];
+	const n: Point = [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
+	const l = Math.hypot(...n);
+	return [n[0] / l, n[1] / l, n[2] / l];
+};
+// first t in [from, to] where f changes sign in the given direction (+1: rising)
+// eslint-disable-next-line no-unused-vars -- parameter in a type signature
+const crossing = (f: (t: number) => number, from: number, to: number, dir: number): number => {
+	let t = from, prev = f(t);
+	for (t += 0.01; t <= to; t += 0.01) {
+		const cur = f(t);
+		if (prev * dir < 0 && cur * dir >= 0)
+			return t - 0.01 * cur / (cur - prev);
+		prev = cur;
+	}
+	return to;
+};
+const coverSeam = (at: SeatPattern["at"]): PatternPoint[] => {
+	const facing = Math.sign(seatNormal(1, 3)[2]);   // the seat front faces +z
+	const n = (u: number, v: number) => seatNormal(u, v).map(c => c * facing);
+	const out: PatternPoint[] = [];
+	for (let u = 3.5; u <= 6.25 + 1e-9; u += 0.25) {
+		const v = crossing(t => n(u, t)[2] + n(u, t)[0], 4.5, 8, -1);   // front → inner wall
+		out.push(at(u, v));
+	}
+	for (let v = 6.5; v <= 10 + 1e-9; v += 0.25) {
+		const u = crossing(t => n(t, v)[1] + n(t, v)[0], 3, 9.5, 1);    // inner wall → arm top
+		out.push(at(u, v));
+	}
+	return out;
+};
 
 const patch = (columns: number, rows: number, sample: Sample, uv: UV, shade: Shade): THREE.BufferGeometry => {
 	const positions: number[] = [], coords: number[] = [], indices: number[] = [], colors: number[] = [];
@@ -224,19 +287,27 @@ const ear = () => {
 		const [r, depth] = spline(section, v, false);
 		const a = Math.PI * u / 6;
 		const x = 69 * r * Math.cos(a), y = 56 * r * Math.sin(a);
-		return [126 + x + 0.18 * y, 455 + y - 0.31 * x, -183 + depth - 0.08 * x - 0.003 * y * y + 0.001 * x * x];
+		return [126 + x + 0.18 * y, 460 + y - 0.31 * x, -183 + depth - 0.08 * x - 0.003 * y * y + 0.001 * x * x];
 	};
 	return patch(12, 8, flap, (u, v) => {
 		const r = v < 3 ? 0.495 : spline(section, v, false)[0] * 0.49;
 		return [0.5 + r * Math.cos(Math.PI * u / 6), 0.5 + r * Math.sin(Math.PI * u / 6)];
-	}, (u, v, [, y]) => 1 - 0.3 * falloff((v - 5) / 0.7) - 0.33 * falloff((y - 458) / 18));
+	}, (u, v, [, y]) => 1 - 0.3 * falloff((v - 5) / 0.7) - 0.33 * falloff((y - 463) / 18));
 };
 
 export const createTigerSofa = (): THREE.Group => {
 	const start = performance.now();
 	const group = new THREE.Group();
 	group.name = "tiger-sofa";
-	const fabrics = upholstery(Array.from({length: 101}, (_, i) => seat(10, i / 10)));
+	const pattern = seatPattern();
+	const seatUV: UV = (u, v) => {
+		const [a, l] = pattern.at(u, v);
+		return [a / pattern.width, l / pattern.height];
+	};
+	const fabrics = upholstery(Array.from({length: 101}, (_, i) => seat(10, i / 10)), {
+		width: pattern.width, height: pattern.height, bottom: pattern.at(0, APRON_V)[1], side: coverSeam(pattern.at),
+		edge: Array.from({length: 81}, (_, j) => pattern.at(10, j / 8)),
+	});
 	const add = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, sign = 1) => {
 		const mesh = new THREE.Mesh(geo, mat);
 		mesh.name = name;

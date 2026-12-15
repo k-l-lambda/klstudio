@@ -1,3 +1,11 @@
+## 2026-12-15 baby-room: taller back, leaning arm walls, seat wrap, measured nose dots
+
+- Crown raised 20 mm (top 496, brow 478), as the real chair stands taller than the product renders; ears follow at y 460 (their tops stay within a few px of the photos). The orange band now ends at x ±200 on the same arc, so a wider purple margin runs round the head.
+- Inner arm walls lean outward (≈0.34 slope) through the well rows, the junction row and the face's first row, parallel to the white chin's side edge: the purple strip between arm panel and chin is now a narrow, even strip. The arm-top/back junction rows were raised and spread in z (fillet instead of a groove at the shoulder).
+- Seat: the orange cover wraps over the front edge and covers ≈ 40 % of the apron (down to v 2.72, model y ≈ 124; straight-on 26 % → 42 %), seat front 4–6 mm further forward. The side seam is now derived from the surface (`coverSeam`): along the corner between the arm's front and its inner wall (normal halfway between +z and −x), then back along the inner wall/arm top crest (halfway between −x and +y; sign change direction fixed so the floor/wall fold is skipped), and straight down the apron into a rounded turn. The seat cover's UVs are now chord-length pattern coordinates on the mesh grid (`seatPattern`, 324 × 615 mm, 37 ms): the old separable across/along table squeezed the arm front 5× vertically, which made the seam zig-zag. Sheets `review-v6/seat-seam-photo.jpg`, `seat-seam-front.jpg`, `seat-seam-ridge.jpg`.
+- Nose dots: 13 per lobe traced from both product photos (blob centroids, image→panel affine fitted on the render's own dots with iterative Hungarian matching, residual 0.24/0.38 mm; four mirrored lobes agree to 0.65 mm), radius 1.85 → 2.1 mm. Image offset vs photo after removing the patch shift: A 6.7 → 1.5 px, B 7.0 → 1.6 px.
+- IoU A 89.51 %, B 95.63 %. Sheets in `footages.local/sofa/review-v6/` (views, photo angle, nose). Changed-file lint and isolated build pass.
+
 ## 2026-12-15 baby-room: continuous seat radius and semi-gloss leather
 
 - Only `footages.local/sofa/20261207-170415.jpg` (C) is a real photo. Use it over the two PNGs for construction and finish. Spread the B-spline controls through the orange seat/arm turn from front to back and replace the crease shadow with broad occlusion.

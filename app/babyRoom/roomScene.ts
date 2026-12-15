@@ -307,6 +307,23 @@ export class RoomScene {
 	}
 
 
+	// the current view in setCamera's terms; roll is recovered relative to a plain lookAt, so
+	// setCamera(position, target, fov, roll) reproduces it exactly
+	getCamera (): {position: [number, number, number], target: [number, number, number], fov: number, roll: number} {
+		const target = this.controls.target;
+		const plain = this.camera.clone();
+		plain.lookAt(target);
+		const q = plain.quaternion.clone().invert().multiply(this.camera.quaternion);
+		const roll = 2 * Math.atan2(q.z, q.w) * 180 / Math.PI;
+		return {
+			position: this.camera.position.toArray() as [number, number, number],
+			target: target.toArray() as [number, number, number],
+			fov: this.camera.fov,
+			roll: Math.abs(roll) < 1e-6 ? 0 : roll,
+		};
+	}
+
+
 	// a neutral review studio: the room shell hidden, a light backdrop and a floor that only takes shadows
 	setStudio (on: boolean): void {
 		this.shell.visible = !on;

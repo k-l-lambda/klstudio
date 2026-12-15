@@ -192,10 +192,10 @@ const bisect = (f: (t: number) => number, lo: number, hi: number): number => {
 	}
 	return (lo + hi) / 2;
 };
-// the (u, v) on the apron front whose model point has this x and y
+// the (u, v) on the apron and arm front whose model point has this x and y
 const onApron = (x: number, y: number): [number, number] => {
-	const uAt = (v: number) => bisect(u => seat(u, v)[0] - x, 0, 6);
-	const v = bisect(t => seat(uAt(t), t)[1] - y, 0, 6);
+	const uAt = (v: number) => bisect(u => seat(u, v)[0] - x, 0, 8);
+	const v = bisect(t => seat(uAt(t), t)[1] - y, 0, 7);
 	return [uAt(v), v];
 };
 const coverSeam = (at: SeatPattern["at"]): PatternPoint[] => {
@@ -204,19 +204,20 @@ const coverSeam = (at: SeatPattern["at"]): PatternPoint[] => {
 	const corner: [number, number][] = [];
 	for (let u = 4; u <= 6.25 + 1e-9; u += 0.25)
 		corner.push([u, crossing(t => n(u, t)[2] + n(u, t)[0], 4.5, 8, -1)]);   // front → inner wall
-	// Below the seat the seam keeps the corner's lean: a straight line on the apron
-	// front, continuing the lower corner (seat corner up to u 5.5) down to the
-	// orange's bottom edge.
-	const [p0, p1] = [seat(...corner[0]), seat(...corner[6])];
-	const lean = (p1[0] - p0[0]) / (p1[1] - p0[1]);   // dx/dy, ≈ 0.32
-	const bottom = seat(0, APRON_V)[1];
+	// Up the apron and the whole arm front the seam is one straight line, ending at
+	// the arm's top front corner (u 6.25), where it turns back along the crest.
+	// Its lean is fitted to the straight part of the corner (u 5.5–6.25, ≈ 0.17);
+	// lower down the corner search lands on the seat's front roll and drifts
+	// inward, which kinked the seam, so those points are replaced by the line.
+	const arm = corner.slice(6).map(c => seat(...c));
+	const my = arm.reduce((t, q) => t + q[1], 0) / arm.length, mx = arm.reduce((t, q) => t + q[0], 0) / arm.length;
+	const lean = arm.reduce((t, q) => t + (q[0] - mx) * (q[1] - my), 0) / arm.reduce((t, q) => t + (q[1] - my) ** 2, 0);
+	const top = arm[arm.length - 1], bottom = seat(0, APRON_V)[1];
 	const out: PatternPoint[] = [];
-	for (let k = 0; k < 8; k++) {
-		const y = bottom + (p0[1] - bottom) * k / 8;
-		out.push(at(...onApron(p0[0] - lean * (p0[1] - y), y)));
+	for (let k = 0; k <= 16; k++) {
+		const y = bottom + (top[1] - bottom) * k / 16;
+		out.push(at(...onApron(top[0] - lean * (top[1] - y), y)));
 	}
-	for (const [u, v] of corner)
-		out.push(at(u, v));
 	for (let v = 6.5; v <= 10 + 1e-9; v += 0.25) {
 		const u = crossing(t => n(t, v)[1] + n(t, v)[0], 3, 9.5, 1);    // inner wall → arm top
 		out.push(at(u, v));

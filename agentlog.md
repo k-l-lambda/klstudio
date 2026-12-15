@@ -1,3 +1,10 @@
+## 2026-12-15 baby-room: continuous seat radius and semi-gloss leather
+
+- Only `footages.local/sofa/20261207-170415.jpg` (C) is a real photo. Use it over the two PNGs for construction and finish. Spread the B-spline controls through the orange seat/arm turn from front to back and replace the crease shadow with broad occlusion.
+- Purple, white and orange leather now share a fine grain and smooth clearcoat. A finish mask follows the embroidery so the thread stays matte. Checked Chrome at the photo angle, an alternate angle, in studio and in the room; comparison in `footages.local/sofa/review-v5/leather.jpg`. Changed-file lint and isolated Vite build passed.
+- Softened the leather seams to match the product renders: the groove's colour (purple shadow, core line) and its bump depth are much lighter, and so is the shadow under the stitches. Crop of reference / before / after in `footages.local/sofa/review-v5/seam.png`.
+- Refitted three arcs against product view A (per-column edge traces, warmth r−b for orange/white). Crown: superellipse (exponent 1.9) through `dome()`, top 487 → 476 mm, front brow 469 → 458; it narrows toward the top like the photo (row 200→280 widening 69 → 88 px, ref 95). Ears re-seated at y 455 to keep their tops on the photo's (A 30/28 px, B 55/52 px). Orange top edge: a circular arc (centre y 200, r 256); left-side edge now within ~5 px over rows 200–280. Chin arc: ends 295 → 275 mm, peak 338, control points pulled to x ±32; drop from its peak 39/75 px at +125/+175 px (ref 43/75, before 25/49). Head topstitch follows the new crown. IoU A 89.65 %, B 95.05 %. Sheet `footages.local/sofa/review-v5/arcs.jpg`.
+
 ## 2026-12-15 baby-room: rebuild the tiger sofa from sewn panels
 
 - Replaced the carved SDF with mirrored cubic B-spline lofts (`app/babyRoom/models/tigerSofa.ts`): the apron, seat and arm roll share a rim with the side gusset, the arched back starts on the seat edge, and a rolled sole and contact shadow follow the footprint. Bent padded ear flaps with pink inlays. No runtime photo or mesh downloads.

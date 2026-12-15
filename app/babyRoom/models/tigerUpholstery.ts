@@ -126,16 +126,15 @@ const face: Pattern = (ctx, relief) => {
 	fill(ctx, relief ? "#909090" : ivory);
 	seam(ctx, relief);
 	stitches(ctx, relief);
-	// Orange band: its top edge is a circular arc (centre y 200, r 256) ending at
-	// x ±200, leaving a purple margin round the head as in the photos; its lower
-	// edge, the chin arc, sags 63 mm between the arms as in the product photos.
+	// Round the wings over the arms without changing the chin arc or moving the
+	// embroidery. The lower edge flattens out near the tip, parallel to the arm.
 	ctx.beginPath();
-	ctx.moveTo(-200, 360);
-	ctx.bezierCurveTo(-158, 350, -139, 309, -128, 275);
+	ctx.moveTo(-206, 347);
+	ctx.bezierCurveTo(-165, 347, -139, 309, -128, 275);
 	ctx.bezierCurveTo(-32, 359, 32, 359, 128, 275);
-	ctx.bezierCurveTo(139, 309, 158, 350, 200, 360);
-	ctx.bezierCurveTo(151.4, 420.8, 77.8, 456, 0, 456);
-	ctx.bezierCurveTo(-77.8, 456, -151.4, 420.8, -200, 360);
+	ctx.bezierCurveTo(139, 309, 165, 347, 206, 347);
+	ctx.bezierCurveTo(158, 417, 81, 456, 0, 456);
+	ctx.bezierCurveTo(-81, 456, -158, 417, -206, 347);
 	ctx.closePath();
 	fill(ctx, relief ? "#909090" : vanilla);
 	piping(ctx, relief, "#d5ae74");

@@ -31,8 +31,9 @@ const lower: Row[] = [
 	[[0, 165, 252], [66, 165, 252], [100, 165, 251], [116, 165, 250], [129, 166, 249], [145, 170, 248], [160, 178, 246], [174, 188, 243], [189, 197, 238], [206, 202, 230], [222, 202, 220]],
 	[[0, 196, 249], [68, 196, 249], [103, 196, 248], [119, 197, 247], [127, 203, 244], [141, 216, 240], [152, 240, 236], [166, 257, 232], [184, 268, 226], [206, 270, 216], [224, 265, 204]],
 	[[0, 206, 218], [60, 206, 218], [92, 206, 218], [110, 210, 219], [116, 226, 220], [128, 259, 216], [135, 298, 207], [149, 316, 197], [175, 325, 189], [205, 323, 181], [229, 306, 165]],
-	well(154, 208, 340, 36), well(51, 207, 340, 31), well(-33, 205, 336, 30),
-	[[0, 199, -58], [64, 199, -59], [96, 199, -61], [112, 203, -63], [117, 222, -68], [131, 262, -82], [139, 286, -91], [150, 309, -100], [170, 336, -100], [201, 341, -106], [230, 328, -116]],
+	well(154, 208, 340, 36), well(51, 207, 340, 31), well(-33, 205, 331, 30),
+	// Ease the arm into the curved lower edge of the fan, leaving a narrow reveal.
+	[[0, 199, -58], [64, 199, -59], [96, 199, -61], [112, 203, -63], [117, 222, -68], [133, 262, -80], [143, 286, -88], [154, 305, -94], [173, 325, -102], [201, 337, -110], [230, 328, -116]],
 ];
 
 // The back starts on the very same seat edge. The intermediate ribs fan out
@@ -54,8 +55,8 @@ const rear = (y: number, inset: number): Row => [
 ];
 const back: Row[] = [
 	lower[10],
-	[[0, 226, -62], [64, 226, -63], [95, 226, -65], [109, 229, -68], [115, 247, -74], [127, 280, -84], [137, 306, -92], [150, 328, -101], [170, 351, -114], [202, 358, -123], [230, 337, -136]],
-	[[0, 345, -90], [60, 345, -92], [96, 341, -95], [116, 335, -96], [128, 332, -98], [140, 334, -101], [154, 348, -107], [172, 372, -116], [192, 378, -125], [215, 364, -133], [231, 334, -141]],
+	[[0, 226, -62], [64, 226, -64], [95, 226, -66], [109, 229, -68], [115, 247, -73], [127, 280, -82], [137, 306, -90], [150, 328, -98], [170, 346, -106], [202, 353, -116], [230, 337, -131]],
+	[[0, 345, -91], [60, 345, -93], [96, 341, -95], [116, 335, -95], [128, 332, -96], [140, 334, -98], [154, 348, -104], [172, 372, -113], [192, 378, -121], [215, 364, -130], [231, 334, -141]],
 	brow,
 	arch(-154, 0, -152), arch(-191, 2, -162), arch(-229, 23, -173),
 	[[0, 419, -246], [49, 418, -246], [92, 414, -245], [126, 406, -243], [153, 393, -239], [174, 374, -234], [190, 353, -229], [203, 330, -221], [214, 304, -213], [222, 280, -203], [228, 260, -193]],
@@ -99,16 +100,18 @@ const loft = (rows: Row[], mirror = true): Sample => (u, v) => {
 	return spline(rows.slice(start, start + 4).map(row => spline(row, u, mirror)), v - start, false);
 };
 
+// All ribs across the fan follow one gently bowed front. Blend back into the
+// loft only at the sewn perimeter and the crown, outside the embroidery.
 const seat = loft(lower), backSurface = loft(back), sideSurface = loft(side, false);
+const smooth = (t: number) => {
+	const x = Math.min(1, Math.max(0, t));
+	return x * x * (3 - 2 * x);
+};
 const head: Sample = (u, v) => {
-	const p = backSurface(u, v);
-	// A single bowed insert across the whole face. Fade into the sewn edges
-	// to avoid a change of curvature where the ribs fan out at the shoulders.
-	const [x, y, z] = p;
-	const bow = -54 - 0.255 * (y - 200) - 0.00048 * x * x - 0.00035 * (y - 305) ** 2;
-	const weight = Math.min(1, v, Math.max(0, 3 - v), Math.max(0, (7 - u) / 3));
-	p[2] = z + (bow - z) * weight * weight * (3 - 2 * weight);
-	return p;
+	const [x, y, z] = backSurface(u, v);
+	const bow = -57 - 0.24 * (y - 200) - 0.00053 * x * x - 0.00035 * (y - 310) ** 2;
+	const weight = smooth(v) * smooth((10 - u) / 3.2) * smooth((4 - v) / 1.8);
+	return [x, y, z + weight * (bow - z)];
 };
 
 // Carry the actual rim round the two corners of the gusset: the spline above
@@ -192,10 +195,10 @@ const bisect = (f: (t: number) => number, lo: number, hi: number): number => {
 	}
 	return (lo + hi) / 2;
 };
-// the (u, v) on the apron front whose model point has this x and y
+// the (u, v) on the apron and arm front whose model point has this x and y
 const onApron = (x: number, y: number): [number, number] => {
-	const uAt = (v: number) => bisect(u => seat(u, v)[0] - x, 0, 6);
-	const v = bisect(t => seat(uAt(t), t)[1] - y, 0, 6);
+	const uAt = (v: number) => bisect(u => seat(u, v)[0] - x, 0, 8);
+	const v = bisect(t => seat(uAt(t), t)[1] - y, 0, 7);
 	return [uAt(v), v];
 };
 const coverSeam = (at: SeatPattern["at"]): PatternPoint[] => {
@@ -204,19 +207,20 @@ const coverSeam = (at: SeatPattern["at"]): PatternPoint[] => {
 	const corner: [number, number][] = [];
 	for (let u = 4; u <= 6.25 + 1e-9; u += 0.25)
 		corner.push([u, crossing(t => n(u, t)[2] + n(u, t)[0], 4.5, 8, -1)]);   // front → inner wall
-	// Below the seat the seam keeps the corner's lean: a straight line on the apron
-	// front, continuing the lower corner (seat corner up to u 5.5) down to the
-	// orange's bottom edge.
-	const [p0, p1] = [seat(...corner[0]), seat(...corner[6])];
-	const lean = (p1[0] - p0[0]) / (p1[1] - p0[1]);   // dx/dy, ≈ 0.32
-	const bottom = seat(0, APRON_V)[1];
+	// Up the apron and the whole arm front the seam is one straight line, ending at
+	// the arm's top front corner (u 6.25), where it turns back along the crest.
+	// Its lean is fitted to the straight part of the corner (u 5.5–6.25, ≈ 0.17);
+	// lower down the corner search lands on the seat's front roll and drifts
+	// inward, which kinked the seam, so those points are replaced by the line.
+	const arm = corner.slice(6).map(c => seat(...c));
+	const my = arm.reduce((t, q) => t + q[1], 0) / arm.length, mx = arm.reduce((t, q) => t + q[0], 0) / arm.length;
+	const lean = arm.reduce((t, q) => t + (q[0] - mx) * (q[1] - my), 0) / arm.reduce((t, q) => t + (q[1] - my) ** 2, 0);
+	const top = arm[arm.length - 1], bottom = seat(0, APRON_V)[1];
 	const out: PatternPoint[] = [];
-	for (let k = 0; k < 8; k++) {
-		const y = bottom + (p0[1] - bottom) * k / 8;
-		out.push(at(...onApron(p0[0] - lean * (p0[1] - y), y)));
+	for (let k = 0; k <= 16; k++) {
+		const y = bottom + (top[1] - bottom) * k / 16;
+		out.push(at(...onApron(top[0] - lean * (top[1] - y), y)));
 	}
-	for (const [u, v] of corner)
-		out.push(at(u, v));
 	for (let v = 6.5; v <= 10 + 1e-9; v += 0.25) {
 		const u = crossing(t => n(t, v)[1] + n(t, v)[0], 3, 9.5, 1);    // inner wall → arm top
 		out.push(at(u, v));
@@ -254,10 +258,7 @@ const ground = (y: number) => 1 - 0.4 * falloff(y / 29);
 // 1 in the seat well, fading to 0 by the arm's crest (u 3.5 → 5.5): the crease
 // where the seat meets the back is shaded, the smooth arm top running into the
 // back is not.
-const inWell = (u: number) => {
-	const t = Math.min(1, Math.max(0, (u - 3.5) / 2));
-	return 1 - t * t * (3 - 2 * t);
-};
+const inWell = (u: number) => 1 - smooth((u - 3.5) / 2);
 const seatShadow = (u: number, v: number, [, y]: Point) => {
 	const well = Math.min(1, Math.max(0, (v - 4) / 2));
 	// Broad occlusion from the arm, not a dark crease along the bend.
@@ -340,9 +341,15 @@ export const createTigerSofa = (): THREE.Group => {
 		const [a, l] = pattern.at(u, v);
 		return [a / pattern.width, l / pattern.height];
 	};
+	const coverSide = coverSeam(pattern.at);
+	// Carry the outside topstitch round the end of the arm to the inner seam.
+	const edge = Array.from({length: 10 * SEAT_GRID + 1}, (_, j) => pattern.at(10, j / SEAT_GRID));
+	const join = coverSide[coverSide.length - 1];
+	for (let u = 10 - 1 / SEAT_GRID; u > 0 && pattern.at(u, 10)[0] > join[0]; u -= 1 / SEAT_GRID)
+		edge.push(pattern.at(u, 10));
+	edge.push(join);
 	const fabrics = upholstery(Array.from({length: 101}, (_, i) => seat(10, i / 10)), {
-		width: pattern.width, height: pattern.height, bottom: pattern.at(0, APRON_V)[1], side: coverSeam(pattern.at),
-		edge: Array.from({length: 81}, (_, j) => pattern.at(10, j / 8)),
+		width: pattern.width, height: pattern.height, bottom: pattern.at(0, APRON_V)[1], side: coverSide, edge,
 	});
 	const add = (name: string, geo: THREE.BufferGeometry, mat: THREE.Material, sign = 1) => {
 		const mesh = new THREE.Mesh(geo, mat);

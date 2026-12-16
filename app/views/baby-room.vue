@@ -12,16 +12,26 @@
 			<button class="copy" title="复制当前机位链接（位置、目标、视角、滚转），打开即可复现" @click="copyCamera">复制机位</button>
 		</div>
 
+		<div v-if="studioModel === 'kub-drum'" class="angles" role="group" aria-label="参考图机位">
+			<span>参考图</span>
+			<button v-for="(v, i) of drumViews" :key="v.label" :class="{active: angle === i + 1}"
+				@click="setAngle(i + 1)"
+			>{{i + 1}} {{v.label}}</button>
+		</div>
+		<a v-else-if="preset === 'kub-drum'" class="studio-link" href="#/baby-room?studio=1&view=kub-drum" target="_blank" rel="noopener">独立展示 · 参考机位 ↗</a>
+
 		<div class="toast" v-if="toast">{{toast}}</div>
 
-		<div class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
+		<div v-if="studioModel !== 'kub-drum'" class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
 	</div>
 </template>
 
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
-	import {RoomScene, CAMERA_PRESETS} from "../babyRoom/roomScene";
+	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION} from "../babyRoom/roomScene";
 	import {createTigerSofa} from "../babyRoom/models/tigerSofa";
+	import {createKubDrum} from "../babyRoom/models/kubDrum";
+	import {KUB_DRUM_VIEWS} from "../babyRoom/kubDrumViews";
 
 
 	export default defineComponent({
@@ -31,6 +41,9 @@
 			return {
 				presets: CAMERA_PRESETS,
 				preset: "door",
+				studioModel: "",
+				drumViews: KUB_DRUM_VIEWS,
+				angle: 0,
 				room: null as RoomScene | null,
 				observer: null as ResizeObserver | null,
 				toast: "",
@@ -46,25 +59,34 @@
 			const query = this.$route.query;
 			// ?studio=1: the models alone on a neutral studio floor, at the origin (for model review)
 			const studio = query.studio === "1";
-			if (studio)
+			if (studio) {
 				this.room.setStudio(true);
-
-			const sofa = createTigerSofa();
-			console.log("tiger-sofa", JSON.stringify(sofa.userData));
-			this.room.addModel(sofa, studio ? {} : {position: [-1.15, 0, -0.95], rotationY: 0.55});
+				this.studioModel = query.model === "kub-drum" ? "kub-drum" : "sofa";
+			}
+			else {
+				this.room.addModel(createTigerSofa(), {position: [-1.15, 0, -0.95], rotationY: 0.55});
+				this.room.addModel(createKubDrum(), {position: DRUM_POSITION, rotationY: 0.1});
+			}
 
 			// ?view=top opens a camera preset; ?cam=x,y,z,tx,ty,tz[,fov[,roll]] sets the camera exactly
 			this.room.resize(stage.clientWidth, stage.clientHeight);
-			const view = query.view ?? (studio ? "sofa" : "door");
-			if (typeof view === "string" && CAMERA_PRESETS.some(p => p.name === view))
-				this.setPreset(view);
+			const view = query.view;
+			this.setPreset(typeof view === "string" && CAMERA_PRESETS.some(p => p.name === view)
+				? view : studio ? this.studioModel : "door");
 			if (typeof query.cam === "string") {
 				const c = query.cam.split(",").map(Number);
 				if (c.length >= 6 && c.every(Number.isFinite))
 					this.room.setCamera([c[0], c[1], c[2]], [c[3], c[4], c[5]], c[6], c.length > 7 ? c[7] : 0);
 			}
+			else if (this.studioModel === "kub-drum" && typeof query.angle === "string")
+				this.setAngle(Number(query.angle));
 
-			this.observer = new ResizeObserver(() => this.room?.resize(stage.clientWidth, stage.clientHeight));
+			this.room.controls.addEventListener("start", this.clearAngle);
+			this.observer = new ResizeObserver(() => {
+				this.room?.resize(stage.clientWidth, stage.clientHeight);
+				if (this.angle)
+					this.setAngle(this.angle);
+			});
 			this.observer.observe(stage);
 
 			// for debugging in the console
@@ -74,6 +96,7 @@
 		beforeUnmount () {
 			clearTimeout(this.toastTimer);
 			this.observer?.disconnect();
+			this.room?.controls.removeEventListener("start", this.clearAngle);
 			this.room?.dispose();
 			this.room = null;
 			if ((window as any).babyRoom)
@@ -81,8 +104,33 @@
 		},
 
 		methods: {
+			clearAngle (): void {
+				this.angle = 0;
+			},
+
+			setAngle (angle: number): void {
+				const view = this.drumViews[angle - 1];
+				if (!view || !this.room)
+					return;
+				this.angle = angle;
+				this.preset = "kub-drum";
+				// Preserve the reference's horizontal framing on narrower displays.
+				const scale = Math.max(1, view.aspect / this.room.camera.aspect);
+				const fov = Math.atan(Math.tan(view.fov * Math.PI / 360) * scale) * 360 / Math.PI;
+				this.room.setCamera(view.position, view.target, fov, view.roll);
+			},
+
 			setPreset (name: string): void {
+				this.clearAngle();
 				this.preset = name;
+				if (this.room && this.studioModel) {
+					const model = name === "sofa" || name === "kub-drum" ? name : this.studioModel;
+					if (model !== this.studioModel || !this.room.models.children.length) {
+						this.room.clearModels();
+						this.room.addModel(model === "kub-drum" ? createKubDrum() : createTigerSofa());
+						this.studioModel = model;
+					}
+				}
 				this.room?.setPreset(name);
 			},
 
@@ -94,8 +142,8 @@
 				const values = [...position, ...target].map(x => n(x, 4)).concat(n(fov, 3));
 				if (roll)
 					values.push(n(roll, 3));
-				const query = {...this.$route.query, cam: values.join(",")};
-				delete query.view;
+				const query = {...this.$route.query, cam: values.join(","), view: undefined, angle: undefined,
+					model: this.studioModel === "kub-drum" ? this.studioModel : undefined};
 				const href = this.$router.resolve({path: this.$route.path, query}).href;
 				return location.origin + location.pathname + href;
 			},
@@ -162,7 +210,26 @@
 		gap: 6px;
 	}
 
-	.toolbar button
+	.angles, .studio-link
+	{
+		position: absolute;
+		bottom: 38px;
+		right: 12px;
+		display: flex;
+		align-items: center;
+		justify-content: flex-end;
+		flex-wrap: wrap;
+		max-width: calc(100% - 24px);
+		gap: 4px;
+		color: #715d4b;
+		font-size: 12px;
+	}
+
+	.angles { bottom: 12px; }
+	.angles span { margin-right: 4px; }
+	.studio-link { text-decoration: none; }
+
+	.toolbar button, .angles button, .studio-link
 	{
 		padding: 4px 12px;
 		border: 1px solid #c9b9a6;
@@ -173,7 +240,7 @@
 		cursor: pointer;
 	}
 
-	.toolbar button.active
+	.toolbar button.active, .angles button.active
 	{
 		background: #8a6a4a;
 		border-color: #8a6a4a;
@@ -183,6 +250,15 @@
 	.toolbar button.copy
 	{
 		margin-left: 6px;
+	}
+
+	@media (max-width: 460px)
+	{
+		.toolbar { gap: 3px; right: 6px; }
+		.toolbar button, .angles button { padding: 5px 6px; font-size: 12px; }
+		.angles span { display: none; }
+		.angles { justify-content: center; }
+		.toolbar button.copy { margin-left: 0; }
 	}
 
 	.toast

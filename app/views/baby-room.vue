@@ -22,7 +22,11 @@
 
 		<div class="toast" v-if="toast">{{toast}}</div>
 
-		<div v-if="studioModel !== 'kub-drum'" class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
+		<div v-if="physicsReady" class="play-tools">
+			<button @click="resetModels">物件复位</button>
+		</div>
+		<div v-if="physicsReady" class="hint">拖动物件施力 · 松手抛出 · 拖动空白旋转视角</div>
+		<div v-else-if="studioModel !== 'kub-drum'" class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
 	</div>
 </template>
 
@@ -39,7 +43,8 @@
 
 		data () {
 			return {
-				presets: CAMERA_PRESETS,
+				presets: CAMERA_PRESETS.filter(p => p.name !== "play" || this.$route.query.studio !== "1"),
+				physicsReady: false,
 				preset: "door",
 				studioModel: "",
 				drumViews: KUB_DRUM_VIEWS,
@@ -66,12 +71,20 @@
 			else {
 				this.room.addModel(createTigerSofa(), {position: [-1.15, 0, -0.95], rotationY: 0.55});
 				this.room.addModel(createKubDrum(), {position: DRUM_POSITION, rotationY: 0.1});
+				this.room.enablePhysics().then(() => {
+					if (this.room)
+						this.physicsReady = true;
+				}).catch(error => {
+					console.error("Baby Room physics", error);
+					if (this.room)
+						this.showToast("物理模拟加载失败，仍可浏览场景");
+				});
 			}
 
 			// ?view=top opens a camera preset; ?cam=x,y,z,tx,ty,tz[,fov[,roll]] sets the camera exactly
 			this.room.resize(stage.clientWidth, stage.clientHeight);
 			const view = query.view;
-			this.setPreset(typeof view === "string" && CAMERA_PRESETS.some(p => p.name === view)
+			this.setPreset(typeof view === "string" && this.presets.some(p => p.name === view)
 				? view : studio ? this.studioModel : "door");
 			if (typeof query.cam === "string") {
 				const c = query.cam.split(",").map(Number);
@@ -104,6 +117,11 @@
 		},
 
 		methods: {
+			resetModels (): void {
+				this.room?.resetModels();
+				this.setPreset("play");
+			},
+
 			clearAngle (): void {
 				this.angle = 0;
 			},
@@ -201,6 +219,15 @@
 		display: block;
 	}
 
+	.stage canvas { touch-action: none; }
+
+	.play-tools
+	{
+		position: absolute;
+		left: 12px;
+		bottom: 38px;
+	}
+
 	.toolbar
 	{
 		position: absolute;
@@ -229,7 +256,7 @@
 	.angles span { margin-right: 4px; }
 	.studio-link { text-decoration: none; }
 
-	.toolbar button, .angles button, .studio-link
+	.toolbar button, .angles button, .play-tools button, .studio-link
 	{
 		padding: 4px 12px;
 		border: 1px solid #c9b9a6;
@@ -252,10 +279,10 @@
 		margin-left: 6px;
 	}
 
-	@media (max-width: 460px)
+	@media (max-width: 520px)
 	{
-		.toolbar { gap: 3px; right: 6px; }
-		.toolbar button, .angles button { padding: 5px 6px; font-size: 12px; }
+		.toolbar { gap: 3px; right: 6px; left: 42px; flex-wrap: wrap; justify-content: flex-end; }
+		.toolbar button, .angles button { padding: 5px; font-size: 12px; }
 		.angles span { display: none; }
 		.angles { justify-content: center; }
 		.toolbar button.copy { margin-left: 0; }

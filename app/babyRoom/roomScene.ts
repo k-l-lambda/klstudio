@@ -5,6 +5,7 @@ import * as THREE from "three";
 import {OrbitControls} from "three/examples/jsm/controls/OrbitControls";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader";
 import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment";
+import type {RoomPhysics} from "./roomPhysics";
 
 
 // Room size in metres: width (x), depth (z), height (y). The floor's centre is the origin.
@@ -25,7 +26,9 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "door", label: "门口", position: [1.6, 1.6, 3.2], target: [0, 0.8, 0]},
 	{name: "corner", label: "墙角", position: [-1.7, 2.3, 1.5], target: [0.3, 0.6, -0.4]},
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
-	{name: "sofa", label: "沙发", position: [-0.29, 0.68, -0.43], target: [-1.15, 0.245, -0.95]},
+	{name: "play", label: "互动", position: [-0.69, 1.14, 0.26], target: [-0.82, 0.15, -1.02]},
+	// Model presets are relative to the current object origin, not its startup position.
+	{name: "sofa", label: "沙发", position: [0.86, 0.68, 0.52], target: [0, 0.245, 0]},
 	{name: "kub-drum", label: "乐手鼓", position: [0.26, 0.293, 0.46], target: [-0.011, 0.077, 0.006]},
 ];
 
@@ -67,6 +70,7 @@ export class RoomScene {
 	readonly models = new THREE.Group();
 
 	private studioFloor: THREE.Mesh | null = null;
+	private physics: RoomPhysics | null = null;
 	private renderPending = false;
 	private disposed = false;
 	private loader = new GLTFLoader();
@@ -237,7 +241,7 @@ export class RoomScene {
 		object.scale.setScalar(scale);
 		if (shadows) {
 			object.traverse(o => {
-				if ((o as THREE.Mesh).isMesh) {
+				if ((o as THREE.Mesh).isMesh && o.name !== "contact-shadow") {
 					o.castShadow = true;
 					o.receiveShadow = true;
 				}
@@ -260,6 +264,7 @@ export class RoomScene {
 
 
 	removeModel (object: THREE.Object3D): void {
+		this.physics?.remove(object);
 		this.models.remove(object);
 		disposeObject(object);
 		this.requestRender();
@@ -268,6 +273,20 @@ export class RoomScene {
 
 	clearModels (): void {
 		[...this.models.children].forEach(o => this.removeModel(o));
+	}
+
+
+	// Load WASM only for the furnished room; studio reference shots stay static.
+	async enablePhysics (): Promise<void> {
+		const {RoomPhysics, initPhysics} = await import("./roomPhysics");
+		await initPhysics();
+		if (!this.disposed && !this.physics)
+			this.physics = new RoomPhysics(this, ROOM);
+	}
+
+
+	resetModels (): void {
+		this.physics?.reset();
 	}
 
 
@@ -283,18 +302,22 @@ export class RoomScene {
 		this.camera.position.set(...p.position);
 		this.controls.target.set(...p.target);
 		if (name === "sofa" || drum) {
-			if (drum && this.shell.visible) {
-				const offset = new THREE.Vector3(...DRUM_POSITION);
-				this.camera.position.add(offset);
-				this.controls.target.add(offset);
+			if (this.shell.visible) {
+				const model = this.models.getObjectByName(drum ? "kub-drum" : "tiger-sofa");
+				if (model) {
+					const centre = model.localToWorld(new THREE.Vector3(0, p.target[1], 0));
+					const shift = centre.sub(new THREE.Vector3(0, p.target[1], 0));
+					this.camera.position.add(shift);
+					this.controls.target.add(shift);
+				}
 			}
-			else if (!drum && !this.shell.visible) {
+			else if (!drum)
 				this.camera.position.set(0.46, 0.68, 0.93);
-				this.controls.target.set(0, 0.245, 0);
-			}
-			// Leave room for both arms on a portrait screen.
+		}
+		if (name === "sofa" || drum || name === "play") {
+			// Leave room for the models on a portrait screen.
 			const target = this.controls.target;
-			const minAspect = drum ? 0.81 : 0.76;
+			const minAspect = name === "play" ? 0.98 : drum ? 0.81 : 0.76;
 			this.camera.position.sub(target).multiplyScalar(Math.max(1, minAspect / this.camera.aspect)).add(target);
 		}
 		this.controls.update();
@@ -364,16 +387,20 @@ export class RoomScene {
 		if (this.renderPending || this.disposed)
 			return;
 		this.renderPending = true;
-		requestAnimationFrame(() => {
+		requestAnimationFrame(now => {
 			this.renderPending = false;
-			if (!this.disposed)
-				this.renderer.render(this.scene, this.camera);
+			if (this.disposed)
+				return;
+			if (this.physics?.advance(now))
+				this.requestRender();
+			this.renderer.render(this.scene, this.camera);
 		});
 	}
 
 
 	dispose (): void {
 		this.disposed = true;
+		this.physics?.dispose();
 		this.controls.dispose();
 		if (this.scene.environment)
 			this.scene.environment.dispose();

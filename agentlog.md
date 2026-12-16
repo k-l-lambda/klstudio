@@ -1,3 +1,9 @@
+## 2026-12-16 baby-room: material-aware rigid bodies and pointer grabs
+
+- `#/baby-room?view=play` frames both objects. The room lazy-loads Rapier 0.12 (752 kB gzip); studio mode stays static. Dragging a model pulls at the ray hit with a damped spring, releasing retains velocity, and dragging empty space still orbits. The reset button restores the starting poses and play camera. Camera presets locate the moved objects. The front of the room has an invisible stop, and the window behaves like glass.
+- `roomBodies.ts`: metre-scale compound colliders, CCD, minimum restitution at contact (sofa 0.045, plastic 0.52), higher sliding friction and linear/angular damping for the sofa. No visual deformation. `roomPhysics.ts`: fixed 120 Hz steps with a capped backlog, sleeping bodies and render-on-demand. Skip stepping already sleeping bodies after reset: the first prototype woke them again on the next render.
+- `node_modules/.bin/ts-node --project tsconfig.node.json tests/roomPhysics.ts`: at −3 m/s initial vertical speed, peak rebound was 1.51 m/s for drum/floor, 0.16 for sofa/floor and 0.14 for drum/seat. Wall containment and sleep passed. Chrome mouse and emulated touch grabs on both objects, cancellation, orbit, reset, idle frames and studio navigation passed; changed-file lint, targeted TypeScript checks and isolated Vite build passed. The earlier injected benchmark on the RTX 3090 measured ~0.07 ms per active simulation step, not a mobile frame-rate guarantee.
+
 ## 2026-12-16 baby-room: KUB drum rear profile and collar refit
 
 - Kept the reference cameras fixed. Replaced the ellipsoid in `app/babyRoom/models/kubDrum.ts` with a straight-sided loft under the angled collar, easing into a rounded navy base. Matched the positions and normals on all 97 vertices along the shared rim. Recessed and curved the yellow rear grille to follow the new profile. Widened the collar downwards from 29 to 43 mm in model space and extended its latch.

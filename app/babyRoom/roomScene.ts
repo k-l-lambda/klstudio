@@ -19,11 +19,14 @@ export interface CameraPreset {
 }
 
 
+export const DRUM_POSITION: [number, number, number] = [-0.48, 0, -1.23];
+
 export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "door", label: "门口", position: [1.6, 1.6, 3.2], target: [0, 0.8, 0]},
 	{name: "corner", label: "墙角", position: [-1.7, 2.3, 1.5], target: [0.3, 0.6, -0.4]},
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
 	{name: "sofa", label: "沙发", position: [-0.29, 0.68, -0.43], target: [-1.15, 0.245, -0.95]},
+	{name: "kub-drum", label: "乐手鼓", position: [0.26, 0.293, 0.46], target: [-0.011, 0.077, 0.006]},
 ];
 
 
@@ -87,7 +90,7 @@ export class RoomScene {
 
 		this.controls = new OrbitControls(this.camera, canvas);
 		this.controls.enableDamping = false;
-		this.controls.minDistance = 0.5;
+		this.controls.minDistance = 0.18;
 		this.controls.maxDistance = 10;
 		this.controls.maxPolarAngle = Math.PI * 0.495;   // stay above the floor
 		this.controls.addEventListener("change", () => this.requestRender());
@@ -274,18 +277,25 @@ export class RoomScene {
 		const p = CAMERA_PRESETS.find(c => c.name === name);
 		if (!p)
 			return;
-		this.camera.fov = 50;
+		const drum = name === "kub-drum";
+		this.camera.fov = drum ? 33 : 50;
 		this.camera.updateProjectionMatrix();
 		this.camera.position.set(...p.position);
 		this.controls.target.set(...p.target);
-		if (name === "sofa") {
-			if (!this.shell.visible) {
+		if (name === "sofa" || drum) {
+			if (drum && this.shell.visible) {
+				const offset = new THREE.Vector3(...DRUM_POSITION);
+				this.camera.position.add(offset);
+				this.controls.target.add(offset);
+			}
+			else if (!drum && !this.shell.visible) {
 				this.camera.position.set(0.46, 0.68, 0.93);
 				this.controls.target.set(0, 0.245, 0);
 			}
 			// Leave room for both arms on a portrait screen.
 			const target = this.controls.target;
-			this.camera.position.sub(target).multiplyScalar(Math.max(1, 0.76 / this.camera.aspect)).add(target);
+			const minAspect = drum ? 0.81 : 0.76;
+			this.camera.position.sub(target).multiplyScalar(Math.max(1, minAspect / this.camera.aspect)).add(target);
 		}
 		this.controls.update();
 		this.requestRender();

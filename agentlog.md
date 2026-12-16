@@ -1,3 +1,9 @@
+## 2026-12-16 baby-room: powered KUB drum, wheel contacts and moving lights
+
+- Two drive tyres and a trailing caster share dimensions between the render and the Rapier compound. Redistributed the same 650 g into the base and wheels (local centre of mass 83.1 → 59.3 mm above floor). `drumDrive.ts` ramps forward and yaw commands, applying bounded impulses to each loaded drive contact independently. No drive when held, tilted over, airborne or balanced on just the caster. A lateral obstacle contact interrupts the dance to back away and turn. Power off coasts; reset shuts it down.
+- Tap the actual dark-blue power switch or use the UI button. Three diffuse light spots pulse through the dome, with ink masking and a six-second colour cycle. The drum preset follows its horizontal motion while powered; studio mode previews the light without changing the pose. Fixed initial close-up placement before the first world-matrix update. Local review: `footages.local/kub-drum/review-v3/light-sequence.jpg`, `underside.png` and `mobile.png`.
+- `tests/roomPhysics.ts` covers starting, reversal, turning, acceleration cap, collisions with wall and sofa, no drive with missing supports, single-wheel support, drag and switch-off. Drop test now 1.70 m/s (plastic/floor), 0.16 (foam/floor), 0.13 (plastic/foam). Verified mouse and touch power clicks, coasting, orbit, drag, cancellation, reset, studio switching, changed-file lint, targeted TypeScript and isolated Vite build.
+
 ## 2026-12-16 baby-room: material-aware rigid bodies and pointer grabs
 
 - `#/baby-room?view=play` frames both objects. The room lazy-loads Rapier 0.12 (752 kB gzip); studio mode stays static. Dragging a model pulls at the ray hit with a damped spring, releasing retains velocity, and dragging empty space still orbits. The reset button restores the starting poses and play camera. Camera presets locate the moved objects. The front of the room has an invisible stop, and the window behaves like glass.

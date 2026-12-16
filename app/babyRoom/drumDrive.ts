@@ -1,0 +1,152 @@
+import * as THREE from "three";
+import type {RigidBody, World} from "@dimforge/rapier3d-compat";
+import {STEP} from "./roomBodies";
+import {DRIVE, CASTER} from "./drumWheels";
+
+// Duration (s), forward speed (m/s), turn rate (rad/s). These are motor
+// targets, never imposed velocities. Positive yaw turns local +z toward +x.
+const dance = [
+	[1.65, 0.38, 0], [0.95, -0.26, 0], [0.9, 0.04, 1.9],
+	[1.5, 0.35, -0.8], [0.85, -0.24, 0], [1.1, 0, -2.1],
+	[1.7, 0.36, 0.75], [0.9, -0.23, 0], [1.25, 0, 2.2],
+];
+
+const approach = (v: number, goal: number, rate: number) =>
+	v + THREE.MathUtils.clamp(goal - v, -rate * STEP, rate * STEP);
+
+export class DrumDrive {
+	private phase = 0;
+	private elapsed = 0;
+	private avoid = 0;
+	private escape = -1;
+	private turn = 1;
+	private speed = 0;
+	private yaw = 0;
+	private forward = new THREE.Vector3();
+	private right = new THREE.Vector3();
+	private velocity = new THREE.Vector3();
+	private point = new THREE.Vector3();
+	private impulse = new THREE.Vector3();
+	readonly spin = [0, 0, 0];
+	steering = 0;
+
+	private readonly world: World;
+	private readonly body: RigidBody;
+
+	constructor (world: World, body: RigidBody) {
+		this.world = world;
+		this.body = body;
+	}
+
+	reset (): void {
+		this.phase = this.elapsed = this.avoid = this.speed = this.yaw = 0;
+		this.steering = 0;
+		this.spin.fill(0);
+	}
+
+	// Rapier supplies contacts from the last completed step. Reject separating
+	// wheels as well as speculative contacts, walls, and the body resting on its side.
+	private grounded (index: number): boolean {
+		const wheel = this.body.collider(index);
+		const radius = index === 2 ? CASTER.radius : DRIVE.radius;
+		if (wheel.translation().y > radius + 0.0005)
+			return false;
+		let loaded = false;
+		this.world.contactPairsWith(wheel, other => {
+			if (!other.parent()) {
+				this.world.contactPair(wheel, other, (m, flipped) => {
+					if (m.normal().y * (flipped ? 1 : -1) > 0.9 && m.numContacts() && m.contactImpulse(0) > 0)
+						loaded = true;
+				});
+			}
+		});
+		return loaded;
+	}
+
+	private checkBumper (): void {
+		for (let i = 0; i < this.body.numColliders() && !this.avoid; i++) {
+			const hull = this.body.collider(i);
+			this.world.contactPairsWith(hull, other => {
+				this.world.contactPair(hull, other, (m, flipped) => {
+					const n = m.normal();
+					if (Math.abs(n.y) > 0.7 || !m.numSolverContacts() || m.solverContactDist(0) > 0.001)
+						return;
+					const sign = flipped ? -1 : 1;
+					// A rear impact during the reverse step needs a forward escape.
+					this.escape = this.forward.dot(n) * sign < -0.2 ? 1 : -1;
+					this.turn = this.right.dot(n) * sign > 0 ? -1 : 1;
+					// The impact already stopped us; don't keep driving into the obstacle
+					// while the previous forward command ramps down.
+					this.speed = 0;
+					this.avoid = 2;
+				});
+			});
+		}
+	}
+
+	private choreograph (): void {
+		if (!this.avoid)
+			this.checkBumper();
+		const [duration, speed, yaw] = dance[this.phase];
+		let target = speed, turnRate = yaw;
+		if (this.avoid) {
+			target = this.avoid > 1.08 ? this.escape * 0.29 : 0;
+			turnRate = this.avoid > 1.08 ? 0 : this.turn * 2.25;
+			this.avoid = Math.max(0, this.avoid - STEP);
+			this.phase = this.elapsed = 0;
+		}
+		else if ((this.elapsed += STEP) >= duration) {
+			this.elapsed = 0;
+			this.phase = (this.phase + 1) % dance.length;
+		}
+		this.speed = approach(this.speed, target, 1.35);
+		this.yaw = approach(this.yaw, turnRate, 7);
+	}
+
+	step (powered: boolean, held: boolean): void {
+		if (this.body.isSleeping())
+			return;
+		const rotation = this.body.rotation();
+		const supported = [this.grounded(0), this.grounded(1), this.grounded(2)];
+		const upright = 1 - 2 * (rotation.x ** 2 + rotation.z ** 2) > 0.7;
+		const driving = powered && !held && upright && (supported[0] || supported[1]);
+		this.forward.set(0, 0, 1).applyQuaternion(rotation).setY(0).normalize();
+		this.right.set(this.forward.z, 0, -this.forward.x);
+		if (driving)
+			this.choreograph();
+		else {
+			this.speed = this.yaw = 0;
+			if (!powered || held)
+				this.avoid = this.phase = this.elapsed = 0;
+		}
+
+		// Differential drive: evaluate actual contact velocity (v + ω × r)
+		// separately at each tyre. Traction, braking and lateral grip share a
+		// bounded force budget; impulses at the floor produce the yaw torque.
+		const centre = this.body.worldCom(), v = this.body.linvel(), omega = this.body.angvel();
+		for (let i = 0; i < 3; i++) {
+			if (!supported[i])
+				continue;
+			this.point.copy(this.body.collider(i).translation()).setY(0);
+			this.velocity.copy(omega).cross(this.impulse.subVectors(this.point, centre)).add(v);
+			if (this.velocity.y > 0.05)
+				continue;
+			const along = this.forward.dot(this.velocity), lateral = this.right.dot(this.velocity);
+			if (i === 2) {
+				if (Math.hypot(along, lateral) > 0.015) {
+					const delta = Math.atan2(lateral, along) - this.steering;
+					this.steering += THREE.MathUtils.clamp(Math.atan2(Math.sin(delta), Math.cos(delta)), -10 * STEP, 10 * STEP);
+				}
+				this.spin[i] += (along * Math.cos(this.steering) + lateral * Math.sin(this.steering)) * STEP / CASTER.radius;
+				continue;
+			}
+			this.spin[i] += along * STEP / DRIVE.radius;
+			if (!driving)
+				continue;
+			const desired = this.speed + (i === 0 ? 1 : -1) * DRIVE.halfTrack * this.yaw;
+			this.impulse.copy(this.forward).multiplyScalar(13 * (desired - along)).addScaledVector(this.right, -19 * lateral)
+				.clampLength(0, 2.5).multiplyScalar(this.body.mass() * STEP / 2);
+			this.body.applyImpulseAtPoint(this.impulse, this.point, true);
+		}
+	}
+}

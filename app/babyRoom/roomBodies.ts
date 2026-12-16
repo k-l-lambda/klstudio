@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
+import {LIFT, DRIVE, CASTER} from "./drumWheels";
 
 
 export const STEP = 1 / 120;
@@ -26,14 +27,15 @@ const shapes = (sofa: boolean) => {
 				.setTranslation(s * 0.192, 0.251, 0.056).setMass(0.35)),
 		];
 	}
+	// Move mass from the drum head into the motor/battery pack, keeping 650 g total.
 	return [
-		C.ball(0.089).setTranslation(0, 0.091, 0).setMass(0.35),
-		C.roundCylinder(0.005, 0.041, 0.009).setTranslation(0, 0.014, 0).setMass(0.06),
-		C.roundCylinder(0.009, 0.079, 0.014).setTranslation(0, 0.126, 0.026)
-			.setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.688)).setMass(0.15),
-		C.roundCuboid(0.061, 0.009, 0.009, 0.014).setTranslation(0.028, 0.056, 0.094).setMass(0.03),
+		C.ball(0.089).setTranslation(0, LIFT + 0.091, 0).setMass(0.185),
+		C.roundCylinder(0.005, 0.041, 0.009).setTranslation(0, LIFT + 0.014, 0).setMass(0.24),
+		C.roundCylinder(0.009, 0.079, 0.014).setTranslation(0, LIFT + 0.126, 0.026)
+			.setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.688)).setMass(0.08),
+		C.roundCuboid(0.061, 0.009, 0.009, 0.014).setTranslation(0.028, LIFT + 0.056, 0.094).setMass(0.025),
 		...[-1, 1].map(s => C.roundCylinder(0.006, 0.026, 0.006)
-			.setTranslation(s * 0.063, 0.012, 0.058).setMass(0.03)),
+			.setTranslation(s * 0.063, LIFT + 0.012, 0.058).setMass(0.02)),
 	];
 };
 
@@ -57,6 +59,16 @@ export const createBody = (world: RAPIER.World, sofa: boolean, start: THREE.Vect
 		.setTranslation(start.x, start.y, start.z).setRotation(orientation)
 		.setLinearDamping(finish.linear).setAngularDamping(finish.angular)
 		.setCcdEnabled(true).setSleeping(true));
+	if (!sofa) {
+		// Wheel contacts 0,1,2 (left, right, caster). Low rolling resistance;
+		// the motor models longitudinal traction and side grip separately.
+		for (const side of [-1, 1, 0]) {
+			const {radius, z} = side ? DRIVE : CASTER;
+			const wheel = C.ball(radius).setTranslation(side * DRIVE.halfTrack, radius, z).setMass(side ? 0.03 : 0.02);
+			world.createCollider(surface(wheel, plastic).setFriction(0.028)
+				.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min), body);
+		}
+	}
 	for (const desc of shapes(sofa))
 		world.createCollider(surface(desc, finish), body);
 	return body;

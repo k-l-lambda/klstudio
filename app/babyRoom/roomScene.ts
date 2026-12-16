@@ -6,6 +6,7 @@ import {OrbitControls} from "three/examples/jsm/controls/OrbitControls";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader";
 import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment";
 import type {RoomPhysics} from "./roomPhysics";
+import type {KubDrum} from "./models/kubDrum";
 
 
 // Room size in metres: width (x), depth (z), height (y). The floor's centre is the origin.
@@ -71,6 +72,9 @@ export class RoomScene {
 
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
+	private drum: KubDrum | null = null;
+	private followDrum = false;
+	private readonly lastDrumPosition = new THREE.Vector3();
 	private renderPending = false;
 	private disposed = false;
 	private loader = new GLTFLoader();
@@ -247,6 +251,8 @@ export class RoomScene {
 				}
 			});
 		}
+		if (object.name === "kub-drum")
+			this.drum = object as KubDrum;
 		this.models.add(object);
 		this.requestRender();
 		return object;
@@ -264,6 +270,8 @@ export class RoomScene {
 
 
 	removeModel (object: THREE.Object3D): void {
+		if (object === this.drum)
+			this.drum = null;
 		this.physics?.remove(object);
 		this.models.remove(object);
 		disposeObject(object);
@@ -280,12 +288,37 @@ export class RoomScene {
 	async enablePhysics (): Promise<void> {
 		const {RoomPhysics, initPhysics} = await import("./roomPhysics");
 		await initPhysics();
-		if (!this.disposed && !this.physics)
+		if (!this.disposed && !this.physics) {
 			this.physics = new RoomPhysics(this, ROOM);
+			if (this.drum?.powered)
+				this.physics.power(true);
+		}
+	}
+
+
+	setDrumPower (on: boolean): void {
+		this.drum?.setPower(on);
+		this.physics?.power(on);
+		this.requestRender();
+	}
+
+
+	// First test the small button alone. Only raycast all the meshes when
+	// necessary to rule out the button being hidden behind another surface.
+	hitPowerKey (e: PointerEvent): boolean {
+		if (!this.drum)
+			return false;
+		const {left, top, width, height} = this.renderer.domElement.getBoundingClientRect();
+		const ray = new THREE.Raycaster();
+		ray.setFromCamera(new THREE.Vector2(2 * (e.clientX - left) / width - 1, 1 - 2 * (e.clientY - top) / height), this.camera);
+		if (!ray.intersectObject(this.drum.powerKey).length)
+			return false;
+		return ray.intersectObjects(this.models.children, true).find(h => h.object.name !== "contact-shadow")?.object === this.drum.powerKey;
 	}
 
 
 	resetModels (): void {
+		this.setDrumPower(false);
 		this.physics?.reset();
 	}
 
@@ -297,6 +330,7 @@ export class RoomScene {
 		if (!p)
 			return;
 		const drum = name === "kub-drum";
+		this.followDrum = drum && this.shell.visible;
 		this.camera.fov = drum ? 33 : 50;
 		this.camera.updateProjectionMatrix();
 		this.camera.position.set(...p.position);
@@ -305,8 +339,9 @@ export class RoomScene {
 			if (this.shell.visible) {
 				const model = this.models.getObjectByName(drum ? "kub-drum" : "tiger-sofa");
 				if (model) {
-					const centre = model.localToWorld(new THREE.Vector3(0, p.target[1], 0));
-					const shift = centre.sub(new THREE.Vector3(0, p.target[1], 0));
+					// Presets can run before the first render updates matrixWorld.
+					const shift = new THREE.Vector3(0, p.target[1], 0).applyQuaternion(model.quaternion).add(model.position);
+					shift.y -= p.target[1];
 					this.camera.position.add(shift);
 					this.controls.target.add(shift);
 				}
@@ -332,6 +367,7 @@ export class RoomScene {
 			this.camera.fov = fov;
 			this.camera.updateProjectionMatrix();
 		}
+		this.followDrum = false;
 		this.camera.position.set(...position);
 		this.camera.lookAt(new THREE.Vector3(...target));
 		this.camera.rotateZ(roll * Math.PI / 180);
@@ -391,7 +427,18 @@ export class RoomScene {
 			this.renderPending = false;
 			if (this.disposed)
 				return;
-			if (this.physics?.advance(now))
+			const follow = this.followDrum && this.drum?.powered && this.controls.enabled;
+			if (follow)
+				this.lastDrumPosition.copy(this.drum.position);
+			const moving = this.physics?.advance(now);
+			if (follow) {
+				const delta = this.lastDrumPosition.sub(this.drum.position).setY(0);
+				this.camera.position.sub(delta);
+				this.controls.target.sub(delta);
+			}
+			if (this.drum?.powered)
+				this.drum.illuminate(now);
+			if (moving || this.drum?.powered)
 				this.requestRender();
 			this.renderer.render(this.scene, this.camera);
 		});

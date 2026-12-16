@@ -2,6 +2,7 @@ import {strict as assert} from "assert";
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import {createBody, createWorld, STEP} from "../app/babyRoom/roomBodies";
+import {DrumDrive} from "../app/babyRoom/drumDrive";
 
 
 const size = {width: 4, height: 2.7, depth: 3.5};
@@ -27,8 +28,58 @@ const drop = (sofa: boolean, onSeat = false) => {
 	return rebound;
 };
 
+const checkDrive = (scenario: "dance" | "wall" | "sofa" | "air" | "caster" | "one-wheel" | "held") => {
+	const world = createWorld(size);
+	const start = new THREE.Vector3(0, scenario === "air" ? 1 : 0, scenario === "wall" ? 1.2 : 0);
+	if (scenario === "sofa")
+		createBody(world, true, new THREE.Vector3(0, 0, 0.78), rotation);
+	const body = createBody(world, false, start, rotation);
+	assert(Math.abs(body.mass() - 0.65) < 0.001 && body.localCom().y < 0.065);
+	const motor = new DrumDrive(world, body);
+	// Remove support under one or both drive tyres, leaving the caster loaded.
+	if (scenario === "caster" || scenario === "one-wheel")
+		body.collider(1).setEnabled(false);
+	if (scenario === "caster")
+		body.collider(0).setEnabled(false);
+	body.wakeUp();
+	let peak = 0, reverse = 0, yaw = 0, travel = 0, retreat = 0;
+	const noDrive = ["held", "air", "caster"].includes(scenario);
+	const steps = scenario === "air" ? 40 : 420;
+	for (let i = 0; i < steps; i++) {
+		const before = body.linvel(), spin = body.angvel();
+		motor.step(true, scenario === "held");
+		if (noDrive) {
+			assert.deepEqual(body.linvel(), before, `${scenario}: unexpected traction`);
+			assert.deepEqual(body.angvel(), spin, `${scenario}: unexpected steering torque`);
+		}
+		const velocity = body.linvel();
+		assert(Math.hypot(velocity.x - before.x, velocity.z - before.z) <= 2.501 * STEP, "motor acceleration limit");
+		world.step();
+		const dz = body.translation().z - start.z;
+		travel = Math.max(travel, dz);
+		retreat = Math.max(retreat, travel - dz);
+		peak = Math.max(peak, body.linvel().z);
+		reverse = Math.min(reverse, body.linvel().z);
+		yaw = Math.max(yaw, Math.abs(body.angvel().y));
+	}
+	if (scenario === "dance") {
+		assert(peak > 0.3 && reverse < -0.18 && yaw > 1, "forward, reverse and turn");
+		assert(Math.abs(motor.spin[0] - motor.spin[1]) > 1 && Math.abs(motor.steering) > 0.1);
+	}
+	if (scenario === "wall" || scenario === "sofa")
+		assert(travel > 0.37 && retreat > 0.2 && yaw > 1.5, `${scenario}: back away and turn after impact`);
+	if (scenario === "one-wheel")
+		assert(motor.spin[0] !== 0 && motor.spin[1] === 0 && yaw > 0.5, "only the supported wheel should drive");
+	const beforeOff = body.linvel();
+	motor.step(false, false);
+	assert.deepEqual(body.linvel(), beforeOff, "power off must coast, not stop instantly");
+	world.free();
+};
+
 const main = async () => {
 	await RAPIER.init();
+	for (const scenario of ["dance", "wall", "sofa", "air", "caster", "one-wheel", "held"] as const)
+		checkDrive(scenario);
 	const plastic = drop(false), foam = drop(true), seat = drop(false, true);
 	console.log("Peak upward speed (m/s)", {plastic, foam, seat});
 	assert(plastic > 0.9 && foam < 0.4 && seat < 0.4, "soft contacts should have low restitution");

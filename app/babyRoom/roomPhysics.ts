@@ -2,6 +2,8 @@ import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
 import {createBody, createWorld, STEP} from "./roomBodies";
+import {DrumDrive} from "./drumDrive";
+import type {KubDrum} from "./models/kubDrum";
 
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -30,10 +32,12 @@ export class RoomPhysics {
 	private readonly items: Item[] = [];
 	private readonly canvas: HTMLCanvasElement;
 	private readonly ray = new THREE.Raycaster();
+	private readonly flatShadow = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 	private readonly point = new THREE.Vector3();
 	private readonly velocity = new THREE.Vector3();
 	private readonly impulse = new THREE.Vector3();
 	private grab: Grab | null = null;
+	private drum: {object: KubDrum, body: RAPIER.RigidBody, drive: DrumDrive} | null = null;
 	private previous = 0;
 	private remainder = 0;
 
@@ -45,6 +49,8 @@ export class RoomPhysics {
 				continue;
 			const start = object.position.clone(), orientation = object.quaternion.clone();
 			const body = createBody(this.world, sofa, start, orientation);
+			if (!sofa)
+				this.drum = {object: object as KubDrum, body, drive: new DrumDrive(this.world, body)};
 			this.items.push({object, body, start, orientation, shadow: object.getObjectByName("contact-shadow")});
 		}
 		this.canvas = room.renderer.domElement;
@@ -121,6 +127,19 @@ export class RoomPhysics {
 		body.applyImpulseAtPoint(this.impulse, this.point, true);
 	}
 
+	power (on: boolean): void {
+		if (on)
+			this.drum?.body.wakeUp();
+	}
+
+	private syncWheels (): void {
+		if (!this.drum)
+			return;
+		const {drive, object} = this.drum;
+		object.runningGear.wheels.forEach((wheel, i) => wheel.rotation.x = drive.spin[i]);
+		object.runningGear.fork.rotation.y = drive.steering;
+	}
+
 	// Called from the room's single render loop. Stop scheduling frames as
 	// soon as both objects sleep; discard elapsed time after a tab suspension.
 	advance (now: number): boolean {
@@ -130,6 +149,8 @@ export class RoomPhysics {
 		while (this.remainder >= STEP) {
 			if (this.grab)
 				this.pull(this.grab);
+			if (this.drum)
+				this.drum.drive.step(this.drum.object.powered, this.grab?.item.body === this.drum.body);
 			this.world.step();
 			this.remainder -= STEP;
 		}
@@ -137,9 +158,17 @@ export class RoomPhysics {
 			object.position.copy(body.translation());
 			object.quaternion.copy(body.rotation());
 			// The baked footprint must not tilt with a tumbling toy or float in air.
-			if (shadow)
+			if (shadow) {
 				shadow.visible = Math.abs(object.position.y) < 0.004 && this.point.copy(UP).applyQuaternion(object.quaternion).y > 0.999;
+				if (shadow.visible) {
+					// Compensate for the solver's millimetre-scale resting penetration.
+					shadow.position.y = (0.0003 - object.position.y) / shadow.parent.scale.y;
+					this.point.copy(UP).applyQuaternion(shadow.quaternion.copy(object.quaternion).invert());
+					shadow.quaternion.setFromUnitVectors(UP, this.point).multiply(this.flatShadow);
+				}
+			}
 		}
+		this.syncWheels();
 		const active = !!this.grab || this.items.some(i => !i.body.isSleeping());
 		this.previous = active ? now : 0;
 		return active;
@@ -150,14 +179,19 @@ export class RoomPhysics {
 		for (const {object, body, start, orientation, shadow} of this.items) {
 			object.position.copy(start);
 			object.quaternion.copy(orientation);
-			if (shadow)
+			if (shadow) {
 				shadow.visible = true;
+				shadow.position.y = 0.0003 / shadow.parent.scale.y;
+				shadow.quaternion.copy(this.flatShadow);
+			}
 			body.setTranslation(start, false);
 			body.setRotation(orientation, false);
 			body.setLinvel(ZERO, false);
 			body.setAngvel(ZERO, false);
 			body.sleep();
 		}
+		this.drum?.drive.reset();
+		this.syncWheels();
 		this.previous = this.remainder = 0;
 		this.room.requestRender();
 	}
@@ -169,6 +203,8 @@ export class RoomPhysics {
 		const [item] = this.items.splice(index, 1);
 		if (this.grab?.item === item)
 			this.release();
+		if (this.drum?.object === object)
+			this.drum = null;
 		this.world.removeRigidBody(item.body);
 	}
 

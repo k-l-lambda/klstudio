@@ -1,6 +1,7 @@
 <template>
 	<div class="baby-room">
-		<div class="stage" ref="stage">
+		<div class="stage" ref="stage" @pointerdown.capture="pressKey" @pointerup.capture="releaseKey"
+			@pointercancel="cancelKey" @lostpointercapture="cancelKey">
 			<canvas ref="canvas"></canvas>
 		</div>
 
@@ -22,8 +23,14 @@
 
 		<div class="toast" v-if="toast">{{toast}}</div>
 
-		<div v-if="physicsReady" class="play-tools">
-			<button @click="resetModels">物件复位</button>
+		<div v-if="physicsReady || studioModel === 'kub-drum'" class="play-tools" :class="{studio: studioModel}">
+			<button class="power" :aria-pressed="powered" :class="{active: powered}" @click="togglePower">
+				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+					<path d="M8 1.5V8M4.3 3.9a5.9 5.9 0 1 0 7.4 0" />
+				</svg>
+				{{studioModel ? '鼓面灯光' : '乐手鼓'}} · {{powered ? '关机' : '开机'}}
+			</button>
+			<button v-if="physicsReady" @click="resetModels">物件复位</button>
 		</div>
 		<div v-if="physicsReady" class="hint">拖动物件施力 · 松手抛出 · 拖动空白旋转视角</div>
 		<div v-else-if="studioModel !== 'kub-drum'" class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
@@ -45,6 +52,8 @@
 			return {
 				presets: CAMERA_PRESETS.filter(p => p.name !== "play" || this.$route.query.studio !== "1"),
 				physicsReady: false,
+				powered: false,
+				keyPress: null as {id: number, x: number, y: number} | null,
 				preset: "door",
 				studioModel: "",
 				drumViews: KUB_DRUM_VIEWS,
@@ -117,7 +126,40 @@
 		},
 
 		methods: {
+			pressKey (event: PointerEvent): void {
+				if (!event.isPrimary || event.button !== 0 || !this.room?.controls.enabled || !this.room.hitPowerKey(event))
+					return;
+				// Capture on the stage before the canvas can start dragging the toy.
+				event.stopPropagation();
+				(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
+				this.keyPress = {id: event.pointerId, x: event.clientX, y: event.clientY};
+				this.room.controls.enabled = false;
+			},
+
+			cancelKey (event: PointerEvent): void {
+				if (this.keyPress?.id !== event.pointerId)
+					return;
+				this.keyPress = null;
+				if (this.room)
+					this.room.controls.enabled = true;
+			},
+
+			releaseKey (event: PointerEvent): void {
+				const press = this.keyPress;
+				if (press?.id !== event.pointerId)
+					return;
+				this.cancelKey(event);
+				if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < 9)
+					this.togglePower();
+			},
+
+			togglePower (): void {
+				this.powered = !this.powered;
+				this.room?.setDrumPower(this.powered);
+			},
+
 			resetModels (): void {
+				this.powered = false;
 				this.room?.resetModels();
 				this.setPreset("play");
 			},
@@ -144,6 +186,7 @@
 				if (this.room && this.studioModel) {
 					const model = name === "sofa" || name === "kub-drum" ? name : this.studioModel;
 					if (model !== this.studioModel || !this.room.models.children.length) {
+						this.powered = false;
 						this.room.clearModels();
 						this.room.addModel(model === "kub-drum" ? createKubDrum() : createTigerSofa());
 						this.studioModel = model;
@@ -226,6 +269,23 @@
 		position: absolute;
 		left: 12px;
 		bottom: 38px;
+		display: flex;
+		gap: 6px;
+	}
+
+	.play-tools.studio { bottom: 12px; }
+	.play-tools .power { display: flex; align-items: center; gap: 5px; }
+	.play-tools .power.active { color: white; background: #076b70; border-color: #076b70; }
+
+	@media (max-width: 660px)
+	{
+		.play-tools.studio { bottom: 82px; }
+		.play-tools button, a.studio-link { padding: 5px 7px; font-size: 12px; }
+	}
+
+	@media (max-width: 370px)
+	{
+		.baby-room .studio-link { bottom: 78px; }
 	}
 
 	.toolbar

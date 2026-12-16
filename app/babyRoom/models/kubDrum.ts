@@ -5,6 +5,7 @@ import * as THREE from "three";
 import {RoundedBoxGeometry} from "three/examples/jsm/geometries/RoundedBoxGeometry";
 import {MarchingCubes} from "three/examples/jsm/objects/MarchingCubes";
 import {buttonPrint, drumPrint} from "./kubDrumPrint";
+import {CASTER, DRIVE, LIFT} from "../drumWheels";
 
 
 type Point = [number, number, number];
@@ -139,7 +140,7 @@ const makeHead = (body: THREE.Group, paint: Paints) => {
 	["#16497f", "#009bd5", "#ffcf4b"].forEach((color, i) => {
 		const key = plastic("#ffffff");
 		key.map = buttonPrint(i, color);
-		part(head, "key", keyCap(36.8 + i * 12.2, 15.4, 1.55), key);
+		part(head, i === 0 ? "power-key" : "key", keyCap(36.8 + i * 12.2, 15.4, 1.55), key);
 	});
 	// White latch on the opposite side of the rim.
 	const latch = group(head, "latch", -87, -12, 37);
@@ -148,6 +149,7 @@ const makeHead = (body: THREE.Group, paint: Paints) => {
 	part(latch, "clip", new RoundedBoxGeometry(10, 32, 35, 4, 4), paint.white, -7, 0, 0);
 	for (const y of [-22, 22])
 		part(latch, "hinge-knuckle", new RoundedBoxGeometry(9, 20, 27, 4, 4), paint.white, -4, y, 1);
+	return face;
 };
 
 // The rear photograph shows a shallow yellow grille with concentric recesses.
@@ -356,19 +358,90 @@ const shadeContacts = (body: THREE.Group) => {
 	});
 };
 
-export const createKubDrum = (): THREE.Group => {
-	const root = new THREE.Group();
-	root.name = "kub-drum";
-	const body = group(root, "musician", 0, 0, 0);
-	body.scale.setScalar(0.001);
-	const paint = paints();
-	shell(body, paint);
-	makeHead(body, paint);
-	makeFeet(body, paint);
-	makeGuitar(body, paint);
-	makeArms(body, paint);
-	makeSpeaker(body, paint);
-	shadeContacts(body);
-	makeContact(body);
-	return root;
+// Tyres rotate about local X. The rear fork swivels independently about Y.
+const makeWheels = (chassis: THREE.Group, paint: Paints) => {
+	const rubber = plastic("#243042", 0.72);
+	const fork = group(chassis, "caster-fork", 0, 0, CASTER.z * 1000);
+	part(fork, "pivot", new THREE.CylinderGeometry(7, 7, 14, 20), paint.navy, 0, 26);
+	for (const side of [-1, 1])
+		part(fork, "fork", new RoundedBoxGeometry(3, 17, 9, 2, 1.5), paint.navy, side * 7, 18);
+	const wheels = [-1, 1, 0].map(side => {
+		const mount = side ? chassis : fork;
+		const r = 1000 * (side ? DRIVE.radius : CASTER.radius), w = side ? 7 : 5;
+		const wheel = group(mount, side ? "drive-wheel" : "caster-wheel", side * DRIVE.halfTrack * 1000, r, side ? DRIVE.z * 1000 : 0);
+		const tyre = turn([[0, -w], [r - 2, -w], [r, 2 - w], [r, w - 2], [r - 2, w], [0, w]], 40);
+		part(wheel, "tyre", tyre.rotateZ(Math.PI / 2), rubber);
+		part(wheel, "hub", new THREE.CylinderGeometry(r * 0.57, r * 0.57, 2 * w + 1, 24).rotateZ(Math.PI / 2), paint.cyan);
+		part(wheel, "hub-mark", new THREE.CylinderGeometry(1.7, 1.7, 2 * w + 1.5, 12).rotateZ(Math.PI / 2), paint.white, 0, r * 0.32);
+		return wheel;
+	});
+	return {wheels, fork};
 };
+
+// Three diffused lamps below the translucent skin. The light follows the
+// dome UVs; dark printed ink masks transmission, including the smile and eyes.
+const backlight = (material: THREE.MeshPhysicalMaterial) => {
+	const phase = {value: -1};
+	material.onBeforeCompile = shader => {
+		shader.uniforms.drumPhase = phase;
+		shader.fragmentShader = "uniform float drumPhase;\n" + shader.fragmentShader.replace("#include <emissivemap_fragment>", `
+			#include <emissivemap_fragment>
+			if (drumPhase >= 0.0) {
+				vec2 p = 2.0 * vUv - 1.0;
+				vec3 glow = vec3(0.0);
+				for (int i = 0; i < 3; ++i) {
+					float angle = 2.0943951 * float(i);
+					vec2 d = p - 0.56 * vec2(sin(angle), cos(angle));
+					float beat = drumPhase + angle;
+					vec3 rgb = 0.5 + 0.5 * cos(0.5 * drumPhase + angle + vec3(0.0, 4.18879, 2.0944));
+					glow += rgb * rgb * (0.53 + 0.47 * sin(2.0 * beat)) * exp(-4.8 * dot(d, d));
+				}
+				float transmissionMask = smoothstep(0.15, 0.58, diffuseColor.r * diffuseColor.g);
+				diffuseColor.rgb *= 1.0 - transmissionMask * min(0.9, 1.8 * length(glow));
+				totalEmissiveRadiance += transmissionMask * glow * 3.4;
+			}`);
+	};
+	return phase;
+};
+
+export class KubDrum extends THREE.Group {
+	declare name: string;
+	declare readonly position: THREE.Vector3;
+	readonly powerKey: THREE.Mesh;
+	readonly runningGear: ReturnType<typeof makeWheels>;
+	private phase: {value: number};
+	private started = 0;
+	powered = false;
+
+	constructor () {
+		super();
+		this.name = "kub-drum";
+		const chassis = group(this, "chassis", 0, 0, 0);
+		chassis.scale.setScalar(0.001);
+		const body = group(chassis, "musician", 0, LIFT * 1000, 0);
+		const paint = paints();
+		shell(body, paint);
+		this.phase = backlight(makeHead(body, paint));
+		this.powerKey = body.getObjectByName("power-key") as THREE.Mesh;
+		makeFeet(body, paint);
+		makeGuitar(body, paint);
+		makeArms(body, paint);
+		makeSpeaker(body, paint);
+		this.runningGear = makeWheels(chassis, paint);
+		shadeContacts(chassis);
+		makeContact(chassis);
+	}
+
+	setPower (on: boolean): void {
+		this.powered = on;
+		this.started = performance.now();
+		this.phase.value = on ? 0 : -1;
+		(this.powerKey.material as THREE.MeshPhysicalMaterial).emissive.setHex(on ? 0x007b63 : 0);
+	}
+
+	illuminate (now: number): void {
+		this.phase.value = Math.max(0, now - this.started) * Math.PI / 1500;
+	}
+}
+
+export const createKubDrum = () => new KubDrum();

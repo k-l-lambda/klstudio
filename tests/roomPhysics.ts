@@ -1,7 +1,7 @@
 import {strict as assert} from "assert";
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
-import {createBody, createWorld, STEP} from "../app/babyRoom/roomBodies";
+import {createBody, createChairBodies, createWorld, STEP} from "../app/babyRoom/roomBodies";
 import {DrumDrive} from "../app/babyRoom/drumDrive";
 
 
@@ -76,8 +76,39 @@ const checkDrive = (scenario: "dance" | "wall" | "sofa" | "air" | "caster" | "on
 	world.free();
 };
 
+const checkChair = () => {
+	const world = createWorld(size);
+	const axis = new THREE.Vector3(0, 0.86, -0.011);
+	const {stand, pivot, back, recline} = createChairBodies(world, new THREE.Vector3(), rotation, axis);
+	const standPoint = stand.collider(0).translation();
+	const pan = pivot.collider(2).translation();
+	recline(-0.32);
+	world.step();
+	const upright = back.translation();
+	recline(-0.85);
+	world.step();
+	assert(back.translation().z < upright.z - 0.06, "backrest must tilt independently");
+	assert.deepEqual(pivot.collider(2).translation(), pan, "reclining must leave the pan fixed");
+	const cushion = pivot.collider(2);
+	const offset = new THREE.Vector3().copy(cushion.translation()).sub(axis);
+	const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.17);
+	pivot.setNextKinematicRotation(turn);
+	world.step();
+	assert.deepEqual(stand.collider(0).translation(), standPoint, "rocking must not move the stand");
+	assert(offset.applyQuaternion(turn).add(axis).distanceTo(cushion.translation()) < 1e-6, "seat must orbit its upper hinge");
+	pivot.setNextKinematicRotation(rotation);
+	world.step();
+	const drum = createBody(world, false, new THREE.Vector3(0, 0.53, 0.11), rotation);
+	drum.wakeUp();
+	for (let i = 0; i < 1 / STEP; i++)
+		world.step();
+	assert(drum.worldCom().y > 0.4, "drum fell through the seat");
+	world.free();
+};
+
 const main = async () => {
 	await RAPIER.init();
+	checkChair();
 	for (const scenario of ["dance", "wall", "sofa", "air", "caster", "one-wheel", "held"] as const)
 		checkDrive(scenario);
 	const plastic = drop(false), foam = drop(true), seat = drop(false, true);

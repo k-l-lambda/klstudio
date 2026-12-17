@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
+import {BACK, BACK_RAIL, SWING_AXIS} from "./chairDimensions";
 import {LIFT, DRIVE, CASTER} from "./drumWheels";
 
 
@@ -51,6 +52,40 @@ export const createWorld = (size: {width: number, height: number, depth: number}
 		world.createCollider(surface(C.cuboid(w, h, 0.05).setTranslation(0, h, s * (d + 0.05)), roomFinish));
 	}
 	return world;
+};
+
+// Fixed rails and uprights, plus a motor-driven seat. Leave the space under
+// the seat open so the drum can roll between the two runners.
+export const createChairBodies = (world: RAPIER.World, origin: THREE.Vector3, rotation: THREE.Quaternion, axis: THREE.Vector3) => {
+	const stand = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(origin.x, origin.y, origin.z).setRotation(rotation));
+	const pivot = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(axis.x, axis.y, axis.z).setRotation(rotation));
+	const rail = (body: RAPIER.RigidBody, a: THREE.Vector3, b: THREE.Vector3, radius: number) => {
+		const centre = a.clone().lerp(b, 0.5);
+		const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+		const shape = C.capsule(a.distanceTo(b) / 2, radius).setTranslation(centre.x, centre.y, centre.z).setRotation(q);
+		world.createCollider(surface(shape, roomFinish), body);
+	};
+	for (const s of [-1, 1]) {
+		const x = s * 0.265;
+		rail(stand, new THREE.Vector3(x, 0.035, 0.309), new THREE.Vector3(x, SWING_AXIS.y, SWING_AXIS.z), 0.032);
+		rail(stand, new THREE.Vector3(x, 0.061, 0.29), new THREE.Vector3(x, 0.064, -0.15), 0.024);
+		rail(stand, new THREE.Vector3(x, 0.064, -0.15), new THREE.Vector3(x, 0.02, -0.48), 0.021);
+		rail(pivot, new THREE.Vector3(s * 0.208, 0, 0), new THREE.Vector3(s * 0.214, -0.398, -0.05), 0.018);
+	}
+	for (const [y, z] of [[0.067, 0.29], [BACK_RAIL.y, BACK_RAIL.z]])
+		rail(stand, new THREE.Vector3(-0.265, y, z), new THREE.Vector3(0.265, y, z), 0.017);
+	world.createCollider(surface(C.roundCuboid(0.143, 0.018, 0.189, 0.036).setTranslation(0, -0.504, 0.16), foam), pivot);
+	// The back rotates about the hip hinge in the moving seat frame, not
+	// about the centre of its collision box or the upper swing bearings.
+	const back = world.createCollider(surface(C.roundCuboid(0.15, 0.155, 0.012, 0.034), foam), pivot);
+	const hinge = new THREE.Vector3(0, BACK.y - SWING_AXIS.y, BACK.z - SWING_AXIS.z);
+	const recline = (angle: number) => {
+		const q = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), angle);
+		back.setRotationWrtParent(q);
+		back.setTranslationWrtParent(new THREE.Vector3(0, 0.193, 0).applyQuaternion(q).add(hinge));
+	};
+	recline(THREE.MathUtils.degToRad(90 - BACK.neutral));
+	return {stand, pivot, back, recline};
 };
 
 export const createBody = (world: RAPIER.World, sofa: boolean, start: THREE.Vector3, orientation: THREE.Quaternion) => {

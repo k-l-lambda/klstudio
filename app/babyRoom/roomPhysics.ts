@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
-import {createBody, createWorld, STEP} from "./roomBodies";
+import {createBody, createChairBodies, createWorld, STEP} from "./roomBodies";
 import {DrumDrive} from "./drumDrive";
 import type {KubDrum} from "./models/kubDrum";
 
@@ -38,12 +38,23 @@ export class RoomPhysics {
 	private readonly impulse = new THREE.Vector3();
 	private grab: Grab | null = null;
 	private drum: {object: KubDrum, body: RAPIER.RigidBody, drive: DrumDrive} | null = null;
+	private chair: ReturnType<typeof createChairBodies> | null = null;
+	private readonly hingeAxis = new THREE.Vector3(1, 0, 0);
+	private readonly hingeRotation = new THREE.Quaternion();
+	private lastAngle = 0;
 	private previous = 0;
 	private remainder = 0;
 
 	constructor (private room: RoomScene, size: {width: number, height: number, depth: number}) {
 		this.world = createWorld(size);
 		for (const object of room.models.children) {
+			if (object === room.chair) {
+				const axis = room.chair.pivot.position.clone().applyQuaternion(object.quaternion).add(object.position);
+				this.chair = createChairBodies(this.world, object.position, object.quaternion, axis);
+				this.chair.pivot.setRotation(this.hingeRotation.copy(object.quaternion).multiply(room.chair.pivot.quaternion), true);
+				this.lastAngle = room.chair.pivot.rotation.x;
+				continue;
+			}
 			const sofa = object.name === "tiger-sofa";
 			if (!sofa && object.name !== "kub-drum")
 				continue;
@@ -143,10 +154,18 @@ export class RoomPhysics {
 	// Called from the room's single render loop. Stop scheduling frames as
 	// soon as both objects sleep; discard elapsed time after a tab suspension.
 	advance (now: number): boolean {
-		if (!this.grab && this.items.every(i => i.body.isSleeping()))
+		const seat = this.room.chair?.pivot;
+		const swing = !!this.chair && seat && seat.rotation.x !== this.lastAngle;
+		if (!swing && !this.grab && this.items.every(i => i.body.isSleeping()))
 			return false;
 		this.remainder += this.previous ? Math.min((now - this.previous) / 1000, 8 * STEP) : STEP;
-		while (this.remainder >= STEP) {
+		const steps = Math.floor(this.remainder / STEP);
+		for (let i = 0; i < steps; ++i) {
+			if (swing && this.chair) {
+				this.lastAngle += (seat.rotation.x - this.lastAngle) / (steps - i);
+				this.hingeRotation.setFromAxisAngle(this.hingeAxis, this.lastAngle).premultiply(seat.parent.quaternion);
+				this.chair.pivot.setNextKinematicRotation(this.hingeRotation);
+			}
 			if (this.grab)
 				this.pull(this.grab);
 			if (this.drum)
@@ -169,7 +188,7 @@ export class RoomPhysics {
 			}
 		}
 		this.syncWheels();
-		const active = !!this.grab || this.items.some(i => !i.body.isSleeping());
+		const active = swing || !!this.grab || this.items.some(i => !i.body.isSleeping());
 		this.previous = active ? now : 0;
 		return active;
 	}
@@ -190,6 +209,10 @@ export class RoomPhysics {
 			body.setAngvel(ZERO, false);
 			body.sleep();
 		}
+		if (this.chair && this.room.chair) {
+			this.lastAngle = 0;
+			this.chair.pivot.setRotation(this.room.chair.pivot.parent.quaternion, true);
+		}
 		this.drum?.drive.reset();
 		this.syncWheels();
 		this.previous = this.remainder = 0;
@@ -197,6 +220,11 @@ export class RoomPhysics {
 	}
 
 	remove (object: THREE.Object3D): void {
+		if (this.chair && object.name === "rocking-chair") {
+			this.world.removeRigidBody(this.chair.stand);
+			this.world.removeRigidBody(this.chair.pivot);
+			this.chair = null;
+		}
 		const index = this.items.findIndex(i => i.object === object);
 		if (index < 0)
 			return;

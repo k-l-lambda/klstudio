@@ -6,6 +6,7 @@ import {OrbitControls} from "three/examples/jsm/controls/OrbitControls";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader";
 import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment";
 import type {RoomPhysics} from "./roomPhysics";
+import type {RockingChair} from "./models/rockingChair";
 import type {KubDrum} from "./models/kubDrum";
 
 
@@ -21,6 +22,7 @@ export interface CameraPreset {
 }
 
 
+export const CHAIR_POSITION: [number, number, number] = [0.67, 0, -0.86];
 export const DRUM_POSITION: [number, number, number] = [-0.48, 0, -1.23];
 
 export const CAMERA_PRESETS: CameraPreset[] = [
@@ -30,6 +32,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "play", label: "互动", position: [-0.69, 1.14, 0.26], target: [-0.82, 0.15, -1.02]},
 	// Model presets are relative to the current object origin, not its startup position.
 	{name: "sofa", label: "沙发", position: [0.86, 0.68, 0.52], target: [0, 0.245, 0]},
+	{name: "rocking-chair", label: "摇椅", position: [0.91, 0.89, 1.54], target: [0, 0.383, -0.02]},
 	{name: "kub-drum", label: "乐手鼓", position: [0.26, 0.293, 0.46], target: [-0.011, 0.077, 0.006]},
 ];
 
@@ -73,6 +76,7 @@ export class RoomScene {
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
+	chair: RockingChair | null = null;
 	private followDrum = false;
 	private readonly lastDrumPosition = new THREE.Vector3();
 	private renderPending = false;
@@ -245,12 +249,14 @@ export class RoomScene {
 		object.scale.setScalar(scale);
 		if (shadows) {
 			object.traverse(o => {
-				if ((o as THREE.Mesh).isMesh && o.name !== "contact-shadow") {
+				if ((o as THREE.Mesh).isMesh && o.name !== "contact-shadow" && o.name !== "legend") {
 					o.castShadow = true;
 					o.receiveShadow = true;
 				}
 			});
 		}
+		if (object.name === "rocking-chair")
+			this.chair = object as RockingChair;
 		if (object.name === "kub-drum")
 			this.drum = object as KubDrum;
 		this.models.add(object);
@@ -270,6 +276,8 @@ export class RoomScene {
 
 
 	removeModel (object: THREE.Object3D): void {
+		if (object === this.chair)
+			this.chair = null;
 		if (object === this.drum)
 			this.drum = null;
 		this.physics?.remove(object);
@@ -303,21 +311,33 @@ export class RoomScene {
 	}
 
 
-	// First test the small button alone. Only raycast all the meshes when
-	// necessary to rule out the button being hidden behind another surface.
-	hitPowerKey (e: PointerEvent): boolean {
-		if (!this.drum)
-			return false;
+	// Use the closest visible surface so a control behind an upright cannot
+	// steal a pointer press. The controller keeps the local slope while dragging.
+	pickControl (e: PointerEvent): "power" | THREE.Vector2 | null {
 		const {left, top, width, height} = this.renderer.domElement.getBoundingClientRect();
 		const ray = new THREE.Raycaster();
 		ray.setFromCamera(new THREE.Vector2(2 * (e.clientX - left) / width - 1, 1 - 2 * (e.clientY - top) / height), this.camera);
-		if (!ray.intersectObject(this.drum.powerKey).length)
-			return false;
-		return ray.intersectObjects(this.models.children, true).find(h => h.object.name !== "contact-shadow")?.object === this.drum.powerKey;
+		const hit = ray.intersectObjects(this.models.children, true).find(h => {
+			if (h.object.name === "contact-shadow")
+				return false;
+			for (let parent = h.object; parent; parent = parent.parent) {
+				if (!parent.visible)
+					return false;
+			}
+			return true;
+		});
+		if (!hit)
+			return null;
+		if (hit.object === this.drum?.powerKey)
+			return "power";
+		if (this.chair && this.chair.pivot.getObjectById(hit.object.id))
+			return this.chair.dragAxis(hit.point, this.camera, width, height);
+		return null;
 	}
 
 
 	resetModels (): void {
+		this.chair?.pose();
 		this.setDrumPower(false);
 		this.physics?.reset();
 	}
@@ -329,15 +349,15 @@ export class RoomScene {
 		const p = CAMERA_PRESETS.find(c => c.name === name);
 		if (!p)
 			return;
-		const drum = name === "kub-drum";
+		const drum = name === "kub-drum", chair = name === "rocking-chair";
 		this.followDrum = drum && this.shell.visible;
-		this.camera.fov = drum ? 33 : 50;
+		this.camera.fov = chair ? 39 : drum ? 33 : 50;
 		this.camera.updateProjectionMatrix();
 		this.camera.position.set(...p.position);
 		this.controls.target.set(...p.target);
-		if (name === "sofa" || drum) {
+		if (name === "sofa" || drum || chair) {
 			if (this.shell.visible) {
-				const model = this.models.getObjectByName(drum ? "kub-drum" : "tiger-sofa");
+				const model = this.models.getObjectByName(name === "sofa" ? "tiger-sofa" : name);
 				if (model) {
 					// Presets can run before the first render updates matrixWorld.
 					const shift = new THREE.Vector3(0, p.target[1], 0).applyQuaternion(model.quaternion).add(model.position);
@@ -346,10 +366,10 @@ export class RoomScene {
 					this.controls.target.add(shift);
 				}
 			}
-			else if (!drum)
+			else if (!drum && !chair)
 				this.camera.position.set(0.46, 0.68, 0.93);
 		}
-		if (name === "sofa" || drum || name === "play") {
+		if (name === "sofa" || drum || chair || name === "play") {
 			// Leave room for the models on a portrait screen.
 			const target = this.controls.target;
 			const minAspect = name === "play" ? 0.98 : drum ? 0.81 : 0.76;
@@ -430,6 +450,7 @@ export class RoomScene {
 			const follow = this.followDrum && this.drum?.powered && this.controls.enabled;
 			if (follow)
 				this.lastDrumPosition.copy(this.drum.position);
+			const rocking = this.chair?.advance(now);
 			const moving = this.physics?.advance(now);
 			if (follow) {
 				const delta = this.lastDrumPosition.sub(this.drum.position).setY(0);
@@ -438,7 +459,7 @@ export class RoomScene {
 			}
 			if (this.drum?.powered)
 				this.drum.illuminate(now);
-			if (moving || this.drum?.powered)
+			if (rocking || moving || this.drum?.powered)
 				this.requestRender();
 			this.renderer.render(this.scene, this.camera);
 		});

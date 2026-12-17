@@ -1,7 +1,7 @@
 <template>
 	<div class="baby-room">
-		<div class="stage" ref="stage" @pointerdown.capture="pressKey" @pointerup.capture="releaseKey"
-			@pointercancel="cancelKey" @lostpointercapture="cancelKey">
+		<div class="stage" ref="stage" @pointerdown.capture="pressControl" @pointermove="dragSeat" @pointerup.capture="releaseControl"
+			@pointercancel="cancelControl" @lostpointercapture="cancelControl">
 			<canvas ref="canvas"></canvas>
 		</div>
 
@@ -13,17 +13,22 @@
 			<button class="copy" title="复制当前机位链接（位置、目标、视角、滚转），打开即可复现" @click="copyCamera">复制机位</button>
 		</div>
 
-		<div v-if="studioModel === 'kub-drum'" class="angles" role="group" aria-label="参考图机位">
+		<div v-if="views.length" class="angles" role="group" aria-label="参考图机位">
 			<span>参考图</span>
-			<button v-for="(v, i) of drumViews" :key="v.label" :class="{active: angle === i + 1}"
+			<button v-for="(v, i) of views" :key="v.label" :class="{active: angle === i + 1}"
 				@click="setAngle(i + 1)"
 			>{{i + 1}} {{v.label}}</button>
 		</div>
-		<a v-else-if="preset === 'kub-drum'" class="studio-link" href="#/baby-room?studio=1&view=kub-drum" target="_blank" rel="noopener">独立展示 · 参考机位 ↗</a>
+		<a v-else-if="preset === 'kub-drum' || preset === 'rocking-chair'" class="studio-link" :href="`#/baby-room?studio=1&view=${preset}`" target="_blank" rel="noopener">独立展示 · 参考机位 ↗</a>
+
+		<div v-if="showChair" class="chair-tools" :class="{studio: studioModel}">
+			<button :class="{active: rocking}" :aria-pressed="rocking" @click="toggleRocking">{{rocking ? "停止摇摆" : "开始摇摆"}}</button>
+			<button @click="foldBar">{{!attached ? "装上拱架" : folded ? "竖起拱架" : "放下拱架"}}</button>
+		</div>
 
 		<div class="toast" v-if="toast">{{toast}}</div>
 
-		<div v-if="physicsReady || studioModel === 'kub-drum'" class="play-tools" :class="{studio: studioModel}">
+		<div v-if="(physicsReady && !showChair) || studioModel === 'kub-drum'" class="play-tools" :class="{studio: studioModel}">
 			<button class="power" :aria-pressed="powered" :class="{active: powered}" @click="togglePower">
 				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
 					<path d="M8 1.5V8M4.3 3.9a5.9 5.9 0 1 0 7.4 0" />
@@ -32,16 +37,19 @@
 			</button>
 			<button v-if="physicsReady" @click="resetModels">物件复位</button>
 		</div>
-		<div v-if="physicsReady" class="hint">拖动物件施力 · 松手抛出 · 拖动空白旋转视角</div>
-		<div v-else-if="studioModel !== 'kub-drum'" class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
+		<div v-if="showChair && !studioModel" class="hint">拖动座椅摇摆 · 拖动空白旋转视角</div>
+		<div v-else-if="physicsReady" class="hint">拖动物件施力 · 松手抛出 · 拖动空白旋转视角</div>
+		<div v-else-if="!views.length" class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
 	</div>
 </template>
 
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
-	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION} from "../babyRoom/roomScene";
+	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION, CHAIR_POSITION} from "../babyRoom/roomScene";
 	import {createTigerSofa} from "../babyRoom/models/tigerSofa";
 	import {createKubDrum} from "../babyRoom/models/kubDrum";
+	import {RockingChair} from "../babyRoom/models/rockingChair";
+	import {ROCKER_VIEWS} from "../babyRoom/rockerViews";
 	import {KUB_DRUM_VIEWS} from "../babyRoom/kubDrumViews";
 
 
@@ -53,16 +61,28 @@
 				presets: CAMERA_PRESETS.filter(p => p.name !== "play" || this.$route.query.studio !== "1"),
 				physicsReady: false,
 				powered: false,
-				keyPress: null as {id: number, x: number, y: number} | null,
+				press: null as {id: number, x: number, y: number, angle: number, axis: {x: number, y: number} | null} | null,
 				preset: "door",
 				studioModel: "",
-				drumViews: KUB_DRUM_VIEWS,
+				rocking: false,
+				folded: false,
+				attached: true,
 				angle: 0,
 				room: null as RoomScene | null,
 				observer: null as ResizeObserver | null,
 				toast: "",
 				toastTimer: 0,
 			};
+		},
+
+		computed: {
+			views () {
+				return this.studioModel === "rocking-chair" ? ROCKER_VIEWS : this.studioModel === "kub-drum" ? KUB_DRUM_VIEWS : [];
+			},
+
+			showChair (): boolean {
+				return this.studioModel === "rocking-chair" || this.preset === "rocking-chair";
+			},
 		},
 
 		mounted () {
@@ -75,11 +95,12 @@
 			const studio = query.studio === "1";
 			if (studio) {
 				this.room.setStudio(true);
-				this.studioModel = query.model === "kub-drum" ? "kub-drum" : "sofa";
+				this.studioModel = query.model === "rocking-chair" || query.model === "kub-drum" ? query.model : "sofa";
 			}
 			else {
 				this.room.addModel(createTigerSofa(), {position: [-1.15, 0, -0.95], rotationY: 0.55});
 				this.room.addModel(createKubDrum(), {position: DRUM_POSITION, rotationY: 0.1});
+				this.room.addModel(new RockingChair(), {position: CHAIR_POSITION, rotationY: -0.14});
 				this.room.enablePhysics().then(() => {
 					if (this.room)
 						this.physicsReady = true;
@@ -96,13 +117,20 @@
 			this.setPreset(typeof view === "string" && this.presets.some(p => p.name === view)
 				? view : studio ? this.studioModel : "door");
 			if (typeof query.cam === "string") {
+				if (this.room.chair) {
+					this.folded = query.fold === "1";
+					this.attached = query.fold !== "off";
+					const swing = Number(query.swing);
+					this.room.chair.pose(Math.abs(swing) <= 14 ? swing : 0, this.folded, this.attached);
+				}
 				const c = query.cam.split(",").map(Number);
 				if (c.length >= 6 && c.every(Number.isFinite))
 					this.room.setCamera([c[0], c[1], c[2]], [c[3], c[4], c[5]], c[6], c.length > 7 ? c[7] : 0);
 			}
-			else if (this.studioModel === "kub-drum" && typeof query.angle === "string")
+			else if (this.views.length && typeof query.angle === "string")
 				this.setAngle(Number(query.angle));
 
+			window.addEventListener("blur", this.cancelControl);
 			this.room.controls.addEventListener("start", this.clearAngle);
 			this.observer = new ResizeObserver(() => {
 				this.room?.resize(stage.clientWidth, stage.clientHeight);
@@ -118,6 +146,7 @@
 		beforeUnmount () {
 			clearTimeout(this.toastTimer);
 			this.observer?.disconnect();
+			window.removeEventListener("blur", this.cancelControl);
 			this.room?.controls.removeEventListener("start", this.clearAngle);
 			this.room?.dispose();
 			this.room = null;
@@ -126,30 +155,52 @@
 		},
 
 		methods: {
-			pressKey (event: PointerEvent): void {
-				if (!event.isPrimary || event.button !== 0 || !this.room?.controls.enabled || !this.room.hitPowerKey(event))
+			pressControl (event: PointerEvent): void {
+				if (!event.isPrimary || event.button !== 0 || !this.room?.controls.enabled)
 					return;
-				// Capture on the stage before the canvas can start dragging the toy.
+				const hit = this.room.pickControl(event);
+				if (!hit)
+					return;
+				if (hit !== "power") {
+					this.clearAngle();
+					this.room.chair?.grab();
+				}
+				// Claim the gesture before OrbitControls or the rigid body grab.
 				event.stopPropagation();
 				(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-				this.keyPress = {id: event.pointerId, x: event.clientX, y: event.clientY};
+				this.press = {
+					id: event.pointerId, x: event.clientX, y: event.clientY,
+					axis: hit === "power" ? null : hit, angle: this.room.chair?.pivot.rotation.x ?? 0,
+				};
 				this.room.controls.enabled = false;
 			},
 
-			cancelKey (event: PointerEvent): void {
-				if (this.keyPress?.id !== event.pointerId)
+			dragSeat (event: PointerEvent): void {
+				const start = this.press;
+				if (!start?.axis || start.id !== event.pointerId)
 					return;
-				this.keyPress = null;
+				this.room?.chair?.drag(start.angle + (event.clientX - start.x) * start.axis.x + (event.clientY - start.y) * start.axis.y);
+				this.room?.requestRender();
+			},
+
+			cancelControl (event: PointerEvent | Event): void {
+				if (!this.press || ("pointerId" in event && this.press.id !== event.pointerId))
+					return;
+				if (this.press.axis) {
+					this.room?.chair?.release();
+					this.room?.requestRender();
+				}
+				this.press = null;
 				if (this.room)
 					this.room.controls.enabled = true;
 			},
 
-			releaseKey (event: PointerEvent): void {
-				const press = this.keyPress;
+			releaseControl (event: PointerEvent): void {
+				const press = this.press;
 				if (press?.id !== event.pointerId)
 					return;
-				this.cancelKey(event);
-				if (Math.hypot(event.clientX - press.x, event.clientY - press.y) < 9)
+				this.cancelControl(event);
+				if (!press.axis && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 9)
 					this.togglePower();
 			},
 
@@ -158,7 +209,24 @@
 				this.room?.setDrumPower(this.powered);
 			},
 
+			toggleRocking (): void {
+				this.clearAngle();
+				this.rocking = !this.rocking;
+				this.room?.chair?.setRunning(this.rocking);
+				this.room?.requestRender();
+			},
+
+			foldBar (): void {
+				this.clearAngle();
+				this.folded = this.attached && !this.folded;
+				this.attached = true;
+				this.room?.chair?.fold(this.folded);
+				this.room?.requestRender();
+			},
+
 			resetModels (): void {
+				this.rocking = this.folded = false;
+				this.attached = true;
 				this.powered = false;
 				this.room?.resetModels();
 				this.setPreset("play");
@@ -169,11 +237,17 @@
 			},
 
 			setAngle (angle: number): void {
-				const view = this.drumViews[angle - 1];
+				const view = this.views[angle - 1];
 				if (!view || !this.room)
 					return;
 				this.angle = angle;
-				this.preset = "kub-drum";
+				this.preset = this.studioModel;
+				if (this.room.chair) {
+					this.rocking = false;
+					this.folded = angle === 4;
+					this.attached = angle !== 3;
+					this.room.chair.pose(ROCKER_VIEWS[angle - 1].swing, this.folded, this.attached);
+				}
 				// Preserve the reference's horizontal framing on narrower displays.
 				const scale = Math.max(1, view.aspect / this.room.camera.aspect);
 				const fov = Math.atan(Math.tan(view.fov * Math.PI / 360) * scale) * 360 / Math.PI;
@@ -182,13 +256,15 @@
 
 			setPreset (name: string): void {
 				this.clearAngle();
+				this.toast = "";
 				this.preset = name;
 				if (this.room && this.studioModel) {
-					const model = name === "sofa" || name === "kub-drum" ? name : this.studioModel;
+					const model = name === "sofa" || name === "kub-drum" || name === "rocking-chair" ? name : this.studioModel;
 					if (model !== this.studioModel || !this.room.models.children.length) {
-						this.powered = false;
+						this.powered = this.rocking = this.folded = false;
+						this.attached = true;
 						this.room.clearModels();
-						this.room.addModel(model === "kub-drum" ? createKubDrum() : createTigerSofa());
+						this.room.addModel(model === "rocking-chair" ? new RockingChair() : model === "kub-drum" ? createKubDrum() : createTigerSofa());
 						this.studioModel = model;
 					}
 				}
@@ -203,8 +279,10 @@
 				const values = [...position, ...target].map(x => n(x, 4)).concat(n(fov, 3));
 				if (roll)
 					values.push(n(roll, 3));
-				const query = {...this.$route.query, cam: values.join(","), view: undefined, angle: undefined,
-					model: this.studioModel === "kub-drum" ? this.studioModel : undefined};
+				const query = {...this.$route.query, cam: values.join(","), view: !this.studioModel && this.showChair ? "rocking-chair" : undefined, angle: undefined,
+					model: this.views.length ? this.studioModel : undefined,
+					fold: !this.attached ? "off" : this.folded ? "1" : undefined,
+					swing: this.room?.chair?.pivot.rotation.x ? n(this.room.chair.pivot.rotation.x * 180 / Math.PI, 3) : undefined};
 				const href = this.$router.resolve({path: this.$route.path, query}).href;
 				return location.origin + location.pathname + href;
 			},
@@ -264,7 +342,7 @@
 
 	.stage canvas { touch-action: none; }
 
-	.play-tools
+	.play-tools, .chair-tools
 	{
 		position: absolute;
 		left: 12px;
@@ -274,13 +352,15 @@
 	}
 
 	.play-tools.studio { bottom: 12px; }
+	.chair-tools.studio { bottom: 12px; }
+	.chair-tools button.active { color: white; background: #557373; border-color: #557373; }
 	.play-tools .power { display: flex; align-items: center; gap: 5px; }
 	.play-tools .power.active { color: white; background: #076b70; border-color: #076b70; }
 
 	@media (max-width: 660px)
 	{
-		.play-tools.studio { bottom: 82px; }
-		.play-tools button, a.studio-link { padding: 5px 7px; font-size: 12px; }
+		.play-tools.studio, .chair-tools.studio { bottom: 82px; }
+		.play-tools button, .chair-tools button, a.studio-link { padding: 5px 7px; font-size: 12px; }
 	}
 
 	@media (max-width: 370px)
@@ -316,7 +396,7 @@
 	.angles span { margin-right: 4px; }
 	.studio-link { text-decoration: none; }
 
-	.toolbar button, .angles button, .play-tools button, .studio-link
+	.toolbar button, .angles button, .play-tools button, .chair-tools button, .studio-link
 	{
 		padding: 4px 12px;
 		border: 1px solid #c9b9a6;
@@ -327,7 +407,7 @@
 		cursor: pointer;
 	}
 
-	.toolbar button.active, .angles button.active
+	.toolbar button.active, .angles button.active, .chair-tools button.active
 	{
 		background: #8a6a4a;
 		border-color: #8a6a4a;
@@ -339,7 +419,7 @@
 		margin-left: 6px;
 	}
 
-	@media (max-width: 520px)
+	@media (max-width: 700px)
 	{
 		.toolbar { gap: 3px; right: 6px; left: 42px; flex-wrap: wrap; justify-content: flex-end; }
 		.toolbar button, .angles button { padding: 5px; font-size: 12px; }
@@ -351,7 +431,7 @@
 	.toast
 	{
 		position: absolute;
-		top: 48px;
+		bottom: 120px;
 		right: 12px;
 		max-width: calc(100% - 24px);
 		padding: 6px 12px;

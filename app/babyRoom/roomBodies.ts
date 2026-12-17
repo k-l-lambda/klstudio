@@ -53,6 +53,32 @@ export const createWorld = (size: {width: number, height: number, depth: number}
 	return world;
 };
 
+// Fixed rails and uprights, plus a motor-driven seat. Leave the space under
+// the seat open so the drum can roll between the two runners.
+export const createChairBodies = (world: RAPIER.World, origin: THREE.Vector3, rotation: THREE.Quaternion, axis: THREE.Vector3) => {
+	const stand = world.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(origin.x, origin.y, origin.z).setRotation(rotation));
+	const pivot = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(axis.x, axis.y, axis.z).setRotation(rotation));
+	const rail = (body: RAPIER.RigidBody, a: THREE.Vector3, b: THREE.Vector3, radius: number) => {
+		const centre = a.clone().lerp(b, 0.5);
+		const q = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), b.clone().sub(a).normalize());
+		const shape = C.capsule(a.distanceTo(b) / 2, radius).setTranslation(centre.x, centre.y, centre.z).setRotation(q);
+		world.createCollider(surface(shape, roomFinish), body);
+	};
+	for (const s of [-1, 1]) {
+		const x = s * 0.265;
+		rail(stand, new THREE.Vector3(x, 0.035, 0.309), new THREE.Vector3(x, 0.86, -0.011), 0.032);
+		rail(stand, new THREE.Vector3(x, 0.061, 0.29), new THREE.Vector3(x, 0.09, -0.15), 0.024);
+		rail(stand, new THREE.Vector3(x, 0.09, -0.15), new THREE.Vector3(x, 0.02, -0.48), 0.021);
+		rail(pivot, new THREE.Vector3(s * 0.208, 0, 0), new THREE.Vector3(s * 0.214, -0.398, -0.05), 0.018);
+	}
+	for (const [y, z] of [[0.067, 0.29], [0.09, -0.029]])
+		rail(stand, new THREE.Vector3(-0.265, y, z), new THREE.Vector3(0.265, y, z), 0.017);
+	world.createCollider(surface(C.roundCuboid(0.143, 0.018, 0.189, 0.036).setTranslation(0, -0.504, 0.16), foam), pivot);
+	world.createCollider(surface(C.roundCuboid(0.15, 0.148, 0.022, 0.04).setTranslation(0, -0.35, -0.145)
+		.setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -0.57)), foam), pivot);
+	return {stand, pivot};
+};
+
 export const createBody = (world: RAPIER.World, sofa: boolean, start: THREE.Vector3, orientation: THREE.Quaternion) => {
 	const finish = sofa ? foam : plastic;
 	const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()

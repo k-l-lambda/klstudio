@@ -79,8 +79,16 @@ const checkDrive = (scenario: "dance" | "wall" | "sofa" | "air" | "caster" | "on
 const checkChair = () => {
 	const world = createWorld(size);
 	const axis = new THREE.Vector3(0, 0.86, -0.011);
-	const {stand, pivot} = createChairBodies(world, new THREE.Vector3(), rotation, axis);
+	const {stand, pivot, back, recline} = createChairBodies(world, new THREE.Vector3(), rotation, axis);
 	const standPoint = stand.collider(0).translation();
+	const pan = pivot.collider(2).translation();
+	recline(-0.32);
+	world.step();
+	const upright = back.translation();
+	recline(-0.85);
+	world.step();
+	assert(back.translation().z < upright.z - 0.06, "backrest must tilt independently");
+	assert.deepEqual(pivot.collider(2).translation(), pan, "reclining must leave the pan fixed");
 	const cushion = pivot.collider(2);
 	const offset = new THREE.Vector3().copy(cushion.translation()).sub(axis);
 	const turn = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), 0.17);

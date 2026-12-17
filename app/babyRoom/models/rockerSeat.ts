@@ -1,45 +1,75 @@
 import * as THREE from "three";
-import {box, Finishes, group, loft, oval, rad, rod, Section, SLICES, surface, tube, XYZ} from "./rockerParts";
+import {batch, box, Finishes, group, loft, mesh, oval, rad, rod, Section, SLICES, surface, tube, XYZ} from "./rockerParts";
+import {BACK} from "../chairDimensions";
+import {makeBack} from "./rockerShell";
 
 
-// From the rounded foot end, over the knee roll, to the reclined headrest.
-// The shell, outer cushion and removable insert have different sewn outlines.
-const cushions = (seat: THREE.Group, f: Finishes) => {
-	loft(seat, f.porcelain, [
-		[0, 349, 375, 89, 7], [0, 346, 361, 109, 14], [0, 331, 304, 143, 16],
-		[0, 318, 213, 164, 19], [0, 318, 88, 176, 21], [0, 322, -42, 173, 22],
-		[0, 358, -109, 171, 18], [0, 474, -190, 174, 16], [0, 604, -269, 167, 14],
-		[0, 642, -288, 121, 12], [0, 658, -294, 44, 5],
-	], 0.45, 12);
-	loft(seat, f.linen, [
-		[0, 357, 373, 92, 6], [0, 354, 345, 115, 15], [0, 345, 293, 144, 17],
-		[0, 342, 207, 165, 20], [0, 342, 98, 171, 21], [0, 347, -8, 177, 22],
-		[0, 380, -78, 185, 21], [0, 487, -155, 191, 20], [0, 580, -219, 196, 20],
-		[0, 632, -256, 183, 18], [0, 660, -273, 132, 17], [0, 674, -282, 57, 11], [0, 676, -283, 6, 2],
-	], 0.55, 19);
-	// Separate overstuffed bolsters, with a darker seam round the outer edge.
-	for (const s of [-1, 1]) {
-		loft(seat, f.linen, [
-			[163 * s, 388, 142, 24, 13], [164 * s, 394, 121, 31, 35], [166 * s, 412, 42, 33, 53],
-			[171 * s, 452, -50, 33, 52], [174 * s, 515, -123, 34, 52], [178 * s, 595, -190, 31, 38],
-			[163 * s, 628, -231, 28, 26], [130 * s, 646, -252, 25, 14], [107 * s, 651, -260, 10, 10],
-		], 0.73, 3);
-		tube(seat, f.welt, [[181 * s, 369, 127], [194 * s, 386, 50], [202 * s, 440, -54],
-			[206 * s, 513, -122], [208 * s, 596, -193], [186 * s, 637, -233]], 2.2);
-		tube(seat, f.welt, [[139 * s, 388, 141], [157 * s, 377, 145], [181 * s, 379, 142], [190 * s, 389, 124]], 2);
-		loft(seat, f.porcelain, [[93 * s, 346, 367, 10, 10], [115 * s, 339, 337, 13, 13],
-			[137 * s, 329, 288, 13, 14], [158 * s, 325, 211, 14, 16], [172 * s, 324, 102, 12, 17], [174 * s, 337, 35, 11, 17]], 0.54);
-		tube(seat, f.welt, [[99 * s, 357, 354], [125 * s, 349, 319], [149 * s, 342, 266], [164 * s, 345, 208]], 2);
+// Form a hard curved pan and a thin fitted slipcover from the same sections.
+// Near the hinge the sides rise into cheeks supporting the backrest.
+const pan = (seat: THREE.Group, f: Finishes) => {
+	const profile = [
+		[366, 352, 87, 4], [347, 347, 115, 6], [302, 340, 146, 9], [235, 334, 166, 12],
+		[170, 332, 175, 25], [127, 332, 181, 61], [65, 332, 187, 108], [0, 333, 188, 121],
+		[-53, 338, 187, 84], [-92, 346, 165, 25],
+	];
+	const sides = 64;
+	const spine = new THREE.CatmullRomCurve3(profile.map(([z, y, width]) => new THREE.Vector3(z, y, width)));
+	const wall = new THREE.CatmullRomCurve3(profile.map(([z, , , rise]) => new THREE.Vector3(z, rise, 0)));
+	const rows = (profile.length - 1) * 5;
+	const shape = new THREE.PlaneGeometry(1, 1, sides, rows);
+	const pos = shape.attributes.position;
+	const edges: XYZ[][] = [[], []];
+	for (let i = 0; i <= rows; i++) {
+		const {x: z, y, z: width} = spine.getPoint(i / rows);
+		const rise = wall.getPoint(i / rows).y;
+		for (let j = 0; j <= sides; j++) {
+			const u = Math.sin((j / sides - 0.5) * Math.PI);
+			const h = y + rise * (0.22 * u * u + 0.78 * u ** 8);
+			pos.setXYZ(i * (sides + 1) + sides - j, width * u, h, z);
+			if (j === 0 || j === sides)
+				edges[j ? 1 : 0].push([width * u, h, z]);
+		}
 	}
+	shape.computeVertexNormals();
+	mesh(seat, f.leather, shape);
+	const underside = shape.clone();
+	const shell = f.porcelain.clone();
+	shell.side = THREE.DoubleSide;
+	mesh(seat, shell, underside.translate(0, -16, 0));
+	for (const row of [0, rows]) {
+		const end = new THREE.PlaneGeometry(1, 1, sides, 1);
+		for (let j = 0; j <= sides; j++) {
+			const k = row * (sides + 1) + j;
+			end.attributes.position.setXYZ(j, pos.getX(k), pos.getY(k), pos.getZ(k));
+			end.attributes.position.setXYZ(sides + 1 + j, pos.getX(k), pos.getY(k) - 16, pos.getZ(k));
+		}
+		end.computeVertexNormals();
+		mesh(seat, shell, end);
+	}
+	for (const line of edges) {
+		tube(seat, f.porcelain, line.map(([x, y, z]) => [x, y - 12, z]), 12, 64);
+		tube(seat, f.leather, line, 6, 64);
+		tube(seat, f.welt, line.map(([x, y, z]) => [x * 1.025, y - 3, z]), 1.6, 64);
+	}
+	box(seat, f.porcelain, [0, 317, -35], [316, 29, 119], 13);
+	for (const side of [-1, 1]) {
+		const y = BACK.y * 1000, z = BACK.z * 1000;
+		rod(seat, f.porcelain, [side * 155, y, z], [side * 198, y, z], 30);
+		rod(seat, f.trim, [side * 198, y, z], [side * 201, y, z], 22);
+		rod(seat, f.steel, [side * 201, y, z], [side * 203, y, z], 5);
+	}
+};
+
+const cushions = (seat: THREE.Group, f: Finishes) => {
 	const insert = loft(seat, f.ivory, [
-		[0, 380, 222, 67, 5], [0, 382, 207, 115, 17], [0, 377, 176, 133, 19], [0, 369, 114, 143, 18],
-		[0, 372, 44, 140, 22], [0, 380, -12, 138, 21], [0, 427, -78, 144, 22], [0, 519, -141, 155, 26],
+		[0, 354, 230, 58, 7], [0, 355, 211, 110, 19], [0, 352, 176, 136, 21], [0, 351, 114, 144, 21],
+		[0, 351, 44, 143, 21], [0, 357, -28, 141, 22], [0, 422, -83, 144, 24], [0, 519, -141, 155, 26],
 		[0, 580, -183, 152, 26], [0, 606, -201, 142, 24], [0, 622, -212, 107, 19], [0, 629, -217, 64, 11], [0, 630, -218, 12, 3],
 	], 0.58, 18);
 	// Sew the inset welt onto the actual face of the pad, not a plane in front
 	// of it. Paired paths converge as the headrest rounds off at the top.
 	for (const s of [-1, 1]) {
-		tube(seat, f.piping, [[0, 382, 220], [92 * s, 386, 215], [125 * s, 388, 193], [141 * s, 399, 121], [142 * s, 408, 20]], 2);
+		tube(seat, f.piping, [[0, 354, 230], [77 * s, 355, 225], [122 * s, 358, 202], [141 * s, 366, 157], [144 * s, 368, 100]], 2);
 		const line: XYZ[] = [];
 		const pos = insert.geometry.attributes.position;
 		for (let row = 8; row < pos.count / SLICES - 6; row++) {
@@ -47,11 +77,11 @@ const cushions = (seat: THREE.Group, f: Finishes) => {
 			line.push([pos.getX(i), pos.getY(i), pos.getZ(i)]);
 		}
 		tube(seat, f.piping, line, 1.3, 80);
-		loft(seat, f.ivory, [[123 * s, 392, 173, 9, 6], [128 * s, 394, 151, 15, 16], [128 * s, 400, 80, 18, 17], [126 * s, 410, 0, 15, 13], [124 * s, 418, -13, 6, 6]], 0.8);
+		loft(seat, f.ivory, [[117 * s, 369, 195, 9, 6], [128 * s, 375, 151, 16, 16], [128 * s, 381, 80, 18, 17], [126 * s, 388, 0, 15, 13], [124 * s, 397, -19, 6, 6]], 0.8);
 	}
 };
 
-const harness = (seat: THREE.Group, f: Finishes) => {
+const shoulders = (seat: THREE.Group, f: Finishes) => {
 	for (const s of [-1, 1]) {
 		box(seat, f.welt, [60 * s, 574, -152], [48, 8, 13], 3).rotation.x = rad(-34);
 		const strap: Section[] = [
@@ -59,23 +89,28 @@ const harness = (seat: THREE.Group, f: Finishes) => {
 			[50 * s, 510, -64, 16, 3], [35 * s, 477, -14, 15, 3], [20 * s, 452, 45, 15, 3],
 		];
 		loft(seat, f.tape, strap, 0.3);
-		loft(seat, f.tape, [[61 * s, 564, -120, 20, 7], [60 * s, 553, -106, 28, 10],
+		loft(seat, f.leather, [[61 * s, 564, -120, 20, 7], [60 * s, 553, -106, 28, 10],
 			[54 * s, 521, -75, 29, 11], [42 * s, 494, -38, 28, 11], [40 * s, 490, -30, 24, 7]], 0.55, 2);
 		box(seat, f.porcelain, [62 * s, 566, -111], [48, 20, 11], 3).rotation.x = rad(-34);
 		box(seat, f.tape, [62 * s, 570, -104], [31, 4, 5], 1);
+	}
+};
+
+const harness = (seat: THREE.Group, f: Finishes) => {
+	for (const s of [-1, 1]) {
 		const belt = group(seat, "waist-strap", 0, 0, 0);
 		belt.rotation.z = -s * Math.PI / 2;
 		loft(belt, f.tape, [[-s * 444, 20, 38, 15, 4], [-s * 433, 62, 34, 16, 4],
 			[-s * 423, 98, 20, 16, 3], [-s * 413, 172, -8, 16, 4]], 0.35);
 		box(seat, f.porcelain, [s * 35, 444, 41], [16, 32, 9], 3).rotation.x = rad(-37);
 	}
-	loft(seat, f.tape, [[0, 383, 159, 18, 4], [0, 402, 135, 17, 4], [0, 430, 83, 17, 3], [0, 444, 42, 16, 4]], 0.35);
+	loft(seat, f.tape, [[0, 367, 159, 18, 4], [0, 402, 135, 17, 4], [0, 430, 83, 17, 3], [0, 444, 42, 16, 4]], 0.35);
 	const buckle = group(seat, "buckle", 0, 444, 52);
 	buckle.rotation.x = rad(-43);
 	box(buckle, f.porcelain, [0, 0, 0], [65, 46, 14], 7);
 	oval(buckle, f.trim, [0, 0, 7], [15, 15, 3]);
 	oval(buckle, f.porcelain, [0, 0, 9], [12, 12, 3]);
-	rod(seat, f.porcelain, [0, 375, 170], [0, 450, 161], 35, 23);
+	rod(seat, f.porcelain, [0, 356, 170], [0, 450, 161], 35, 23);
 	oval(seat, f.porcelain, [0, 448, 161], [23, 12, 23]).rotation.x = rad(-7);
 };
 
@@ -106,12 +141,66 @@ const seatHardware = (seat: THREE.Group, f: Finishes) => {
 	}
 };
 
+// The liner spans the joint: rotate only the back portion, feathering the
+// change through the lumbar fold. Always start from the unmodified vertices.
+const flexLiner = (soft: THREE.Group, back: THREE.Group) => {
+	const patches: {geo: THREE.BufferGeometry, points: THREE.BufferAttribute, weights: number[]}[] = [];
+	const parts: THREE.Mesh[] = [];
+	soft.updateMatrixWorld(true);
+	const inverse = soft.matrixWorld.clone().invert();
+	soft.traverse(o => {
+		if ((o as THREE.Mesh).isMesh)
+			parts.push(o as THREE.Mesh);
+	});
+	for (const m of parts) {
+		const geo = m.geometry;
+		// Each unbatched part may still have its own local frame.
+		geo.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inverse, m.matrixWorld));
+		if (m.parent !== soft)
+			soft.add(m);
+		m.position.set(0, 0, 0);
+		m.quaternion.identity();
+		m.scale.setScalar(1);
+		const points = geo.attributes.position.clone();
+		const weights = Array.from({length: points.count}, (_, i) => {
+			const t = THREE.MathUtils.clamp((28 - points.getZ(i)) / 124, 0, 1);
+			return t * t * (3 - 2 * t);
+		});
+		patches.push({geo, points, weights});
+	}
+	return (degrees: number) => {
+		back.rotation.x = rad(90 - degrees);
+		const delta = rad(BACK.neutral - degrees);
+		for (const {geo, points, weights} of patches) {
+			const pos = geo.attributes.position;
+			for (let i = 0; i < points.count; i++) {
+				const angle = delta * weights[i], c = Math.cos(angle), s = Math.sin(angle);
+				const y = points.getY(i) - back.position.y, z = points.getZ(i) - back.position.z;
+				pos.setXYZ(i, points.getX(i), back.position.y + y * c - z * s, back.position.z + y * s + z * c);
+			}
+			pos.needsUpdate = true;
+			geo.computeVertexNormals();
+			geo.computeBoundingSphere();
+		}
+	};
+};
+
 // The toy bar folds on its own pair of lower pins. The hangers hang under
 // gravity rather than rotating upside down with the bar.
 export const makeSeat = (seat: THREE.Group, f: Finishes) => {
-	cushions(seat, f);
-	harness(seat, f);
+	pan(seat, f);
 	seatHardware(seat, f);
+	harness(seat, f);
+	batch(seat);
+	const back = group(seat, "backrest", 0, BACK.y * 1000, BACK.z * 1000);
+	makeBack(back, f);
+	batch(back);
+	const soft = group(seat, "liner-and-harness");
+	cushions(soft, f);
+	shoulders(soft, f);
+	batch(soft);
+	const recline = flexLiner(soft, back);
+	recline(BACK.neutral);
 	const bar = group(seat, "toy-bar", 0, 494, 122);
 	const points: XYZ[] = [];
 	for (let i = 0; i <= 24; i++) {
@@ -147,5 +236,5 @@ export const makeSeat = (seat: THREE.Group, f: Finishes) => {
 		}
 		return toy;
 	});
-	return {bar, hangers};
+	return {bar, hangers, back, recline};
 };

@@ -22,6 +22,10 @@
 		<a v-else-if="preset === 'kub-drum' || preset === 'rocking-chair'" class="studio-link" :href="`#/baby-room?studio=1&view=${preset}`" target="_blank" rel="noopener">独立展示 · 参考机位 ↗</a>
 
 		<div v-if="showChair" class="chair-tools" :class="{studio: studioModel}">
+			<label class="recline">靠背
+				<input type="range" :min="back.min" :max="back.max" v-model.number="recline" @input="adjustBack" />
+				<output>{{recline}}°</output>
+			</label>
 			<button :class="{active: rocking}" :aria-pressed="rocking" @click="toggleRocking">{{rocking ? "停止摇摆" : "开始摇摆"}}</button>
 			<button @click="foldBar">{{!attached ? "装上拱架" : folded ? "竖起拱架" : "放下拱架"}}</button>
 		</div>
@@ -49,6 +53,7 @@
 	import {createTigerSofa} from "../babyRoom/models/tigerSofa";
 	import {createKubDrum} from "../babyRoom/models/kubDrum";
 	import {RockingChair} from "../babyRoom/models/rockingChair";
+	import {BACK} from "../babyRoom/chairDimensions";
 	import {ROCKER_VIEWS} from "../babyRoom/rockerViews";
 	import {KUB_DRUM_VIEWS} from "../babyRoom/kubDrumViews";
 
@@ -65,6 +70,8 @@
 				preset: "door",
 				studioModel: "",
 				rocking: false,
+				back: BACK,
+				recline: BACK.neutral,
 				folded: false,
 				attached: true,
 				angle: 0,
@@ -129,6 +136,14 @@
 			}
 			else if (this.views.length && typeof query.angle === "string")
 				this.setAngle(Number(query.angle));
+
+			if (this.room.chair && typeof query.recline === "string") {
+				const degrees = Number(query.recline);
+				if (degrees >= BACK.min && degrees <= BACK.max) {
+					this.recline = degrees;
+					this.adjustBack();
+				}
+			}
 
 			window.addEventListener("blur", this.cancelControl);
 			this.room.controls.addEventListener("start", this.clearAngle);
@@ -209,6 +224,12 @@
 				this.room?.setDrumPower(this.powered);
 			},
 
+			adjustBack (): void {
+				this.clearAngle();
+				this.room?.chair?.setRecline(this.recline);
+				this.room?.requestRender();
+			},
+
 			toggleRocking (): void {
 				this.clearAngle();
 				this.rocking = !this.rocking;
@@ -228,6 +249,7 @@
 				this.rocking = this.folded = false;
 				this.attached = true;
 				this.powered = false;
+				this.recline = BACK.neutral;
 				this.room?.resetModels();
 				this.setPreset("play");
 			},
@@ -244,9 +266,12 @@
 				this.preset = this.studioModel;
 				if (this.room.chair) {
 					this.rocking = false;
-					this.folded = angle === 4;
-					this.attached = angle !== 3;
-					this.room.chair.pose(ROCKER_VIEWS[angle - 1].swing, this.folded, this.attached);
+					const pose = ROCKER_VIEWS[angle - 1];
+					this.folded = !!pose.folded;
+					this.attached = pose.attached !== false;
+					this.recline = pose.recline;
+					this.room.chair.setRecline(this.recline);
+					this.room.chair.pose(pose.swing, this.folded, this.attached);
 				}
 				// Preserve the reference's horizontal framing on narrower displays.
 				const scale = Math.max(1, view.aspect / this.room.camera.aspect);
@@ -263,6 +288,7 @@
 					if (model !== this.studioModel || !this.room.models.children.length) {
 						this.powered = this.rocking = this.folded = false;
 						this.attached = true;
+						this.recline = BACK.neutral;
 						this.room.clearModels();
 						this.room.addModel(model === "rocking-chair" ? new RockingChair() : model === "kub-drum" ? createKubDrum() : createTigerSofa());
 						this.studioModel = model;
@@ -281,6 +307,7 @@
 					values.push(n(roll, 3));
 				const query = {...this.$route.query, cam: values.join(","), view: !this.studioModel && this.showChair ? "rocking-chair" : undefined, angle: undefined,
 					model: this.views.length ? this.studioModel : undefined,
+					recline: this.room?.chair && this.recline !== BACK.neutral ? String(this.recline) : undefined,
 					fold: !this.attached ? "off" : this.folded ? "1" : undefined,
 					swing: this.room?.chair?.pivot.rotation.x ? n(this.room.chair.pivot.rotation.x * 180 / Math.PI, 3) : undefined};
 				const href = this.$router.resolve({path: this.$route.path, query}).href;
@@ -352,14 +379,37 @@
 	}
 
 	.play-tools.studio { bottom: 12px; }
+	.chair-tools { flex-wrap: wrap; align-items: center; }
 	.chair-tools.studio { bottom: 12px; }
+	.recline {
+		display: flex;
+		align-items: center;
+		gap: 6px;
+		padding: 5px 10px;
+		border: 1px solid #c9b9a6;
+		border-radius: 16px;
+		background: rgba(255, 255, 255, 0.92);
+		color: #5a4a3a;
+		font-size: 13px;
+	}
+	.recline input { margin: 0; width: 112px; accent-color: #557373; }
+	.recline output { min-width: 32px; font-variant-numeric: tabular-nums; }
+	@media (max-width: 1070px) {
+		.chair-tools.studio { bottom: 54px; }
+	}
+	@media (max-width: 660px) {
+		.chair-tools { right: 12px; bottom: 76px; justify-content: center; }
+		.recline input { width: 96px; }
+	}
+
 	.chair-tools button.active { color: white; background: #557373; border-color: #557373; }
 	.play-tools .power { display: flex; align-items: center; gap: 5px; }
 	.play-tools .power.active { color: white; background: #076b70; border-color: #076b70; }
 
 	@media (max-width: 660px)
 	{
-		.play-tools.studio, .chair-tools.studio { bottom: 82px; }
+		.play-tools.studio { bottom: 82px; }
+		.chair-tools.studio { bottom: 90px; }
 		.play-tools button, .chair-tools button, a.studio-link { padding: 5px 7px; font-size: 12px; }
 	}
 

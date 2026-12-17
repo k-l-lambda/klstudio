@@ -42,6 +42,7 @@ export class RoomPhysics {
 	private readonly hingeAxis = new THREE.Vector3(1, 0, 0);
 	private readonly hingeRotation = new THREE.Quaternion();
 	private lastAngle = 0;
+	private lastRecline = 0;
 	private previous = 0;
 	private remainder = 0;
 
@@ -53,6 +54,8 @@ export class RoomPhysics {
 				this.chair = createChairBodies(this.world, object.position, object.quaternion, axis);
 				this.chair.pivot.setRotation(this.hingeRotation.copy(object.quaternion).multiply(room.chair.pivot.quaternion), true);
 				this.lastAngle = room.chair.pivot.rotation.x;
+				this.lastRecline = room.chair.backAngle;
+				this.chair.recline(this.lastRecline);
 				continue;
 			}
 			const sofa = object.name === "tiger-sofa";
@@ -155,13 +158,18 @@ export class RoomPhysics {
 	// soon as both objects sleep; discard elapsed time after a tab suspension.
 	advance (now: number): boolean {
 		const seat = this.room.chair?.pivot;
-		const swing = !!this.chair && seat && seat.rotation.x !== this.lastAngle;
+		const angle = this.room.chair?.backAngle;
+		const swing = !!this.chair && seat && (seat.rotation.x !== this.lastAngle || angle !== this.lastRecline);
 		if (!swing && !this.grab && this.items.every(i => i.body.isSleeping()))
 			return false;
 		this.remainder += this.previous ? Math.min((now - this.previous) / 1000, 8 * STEP) : STEP;
 		const steps = Math.floor(this.remainder / STEP);
 		for (let i = 0; i < steps; ++i) {
 			if (swing && this.chair) {
+				if (angle !== this.lastRecline) {
+					this.lastRecline += (angle - this.lastRecline) / (steps - i);
+					this.chair.recline(this.lastRecline);
+				}
 				this.lastAngle += (seat.rotation.x - this.lastAngle) / (steps - i);
 				this.hingeRotation.setFromAxisAngle(this.hingeAxis, this.lastAngle).premultiply(seat.parent.quaternion);
 				this.chair.pivot.setNextKinematicRotation(this.hingeRotation);
@@ -211,6 +219,8 @@ export class RoomPhysics {
 		}
 		if (this.chair && this.room.chair) {
 			this.lastAngle = 0;
+			this.lastRecline = this.room.chair.backAngle;
+			this.chair.recline(this.lastRecline);
 			this.chair.pivot.setRotation(this.room.chair.pivot.parent.quaternion, true);
 		}
 		this.drum?.drive.reset();

@@ -6,6 +6,7 @@ import {OrbitControls} from "three/examples/jsm/controls/OrbitControls";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader";
 import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment";
 import type {RoomPhysics} from "./roomPhysics";
+import {BACK} from "./chairDimensions";
 import type {RockingChair} from "./models/rockingChair";
 import type {KubDrum} from "./models/kubDrum";
 
@@ -338,6 +339,7 @@ export class RoomScene {
 
 	resetModels (): void {
 		this.chair?.pose();
+		this.chair?.setRecline(BACK.neutral);
 		this.setDrumPower(false);
 		this.physics?.reset();
 	}

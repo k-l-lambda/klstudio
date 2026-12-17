@@ -39,7 +39,7 @@ export const finishes = () => ({
 	porcelain: surface("#f4f4f6", 0.32), trim: surface("#dfdfe4"),
 	alu: surface("#bfc4cb", 0.37, 0.4), steel: surface("#9399a4", 0.26, 0.68),
 	button: surface("#747985"), gasket: surface("#51545c"),
-	linen: cloth("#bcbbb2"), welt: surface("#979890", 0.86),
+	leather: surface("#b5b6ad", 0.49), welt: surface("#8e918a", 0.64),
 	ivory: cloth("#fffdf8"), tape: cloth("#eee9db"),
 	piping: cloth("#dedbd4"), arch: surface("#aaa9ac", 0.94),
 });
@@ -62,13 +62,11 @@ export const mesh = (parent: THREE.Object3D, material: Material, geo: THREE.Buff
 
 // Batch hardware only within a rigid subassembly. Never merge across the
 // rocker bearings, the fold hinge or the hanging toys.
-export const batch = (root: THREE.Group, exclude?: THREE.Group) => {
+export const batch = (root: THREE.Group) => {
 	root.updateMatrixWorld(true);
 	const inverse = root.matrixWorld.clone().invert();
 	const batches = new Map<string, THREE.Mesh[]>();
 	const visit = (o: THREE.Object3D) => {
-		if (o === exclude)
-			return;
 		const part = o as THREE.Mesh;
 		if (part.isMesh && !part.material.transparent) {
 			const key = `${part.material.id}:${!!part.geometry.index}`;

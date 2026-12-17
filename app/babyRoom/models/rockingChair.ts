@@ -1,11 +1,12 @@
 import * as THREE from "three";
 import {batch, box, finishes, Finishes, group, loft, mesh, oval, rad, rod, surface, tube, XYZ} from "./rockerParts";
 import {makeSeat} from "./rockerSeat";
+import {BACK, BACK_RAIL, SWING_AXIS} from "../chairDimensions";
 
 
 // Fitted to the floor contacts, crossbars, hinge centres and seat lip. The
 // 530 mm spacing between uprights is the scale assumption, not a measurement.
-export const AXIS: XYZ = [0, 0.86, -0.011];
+const AXIS: XYZ = [0, SWING_AXIS.y, SWING_AXIS.z];
 const standX = 265;
 
 const label = (parent: THREE.Group, pos: XYZ, size: [number, number], panel: boolean) => {
@@ -98,7 +99,7 @@ const railMarkings = (stand: THREE.Group) => {
 	material.map.encoding = THREE.sRGBEncoding;
 	material.transparent = true;
 	material.depthWrite = false;
-	const band = new THREE.CylinderGeometry(15.3, 15.3, 320, 24, 1, true, -1.8, 2.1);
+	const band = new THREE.CylinderGeometry(14.3, 14.3, 320, 24, 1, true, -1.8, 2.1).scale(1, 1, 1.32);
 	const uv = band.attributes.uv;
 	for (let i = 0; i < uv.count; i++)
 		uv.setXY(i, uv.getY(i), 1 - uv.getX(i));
@@ -110,9 +111,11 @@ const makeBase = (stand: THREE.Group, f: Finishes) => {
 		const x = s * standX;
 		const rail = group(stand, "runner", x, 0, 0);
 		loft(rail, f.porcelain, [[0, 60, 304, 24, 21], [0, 62, 290, 27, 27], [0, 69, 212, 23, 27], [0, 80, 79, 22, 25], [0, 81, 57, 21, 23]], 0.44);
-		loft(rail, f.alu, [[0, 81, 62, 17, 22], [0, 90, -36, 17, 19], [0, 91, -177, 17, 19],
-			[0, 70, -296, 17, 19], [0, 34, -403, 17, 18]], 0.5);
-		loft(rail, f.trim, [[0, 36, -397, 18, 19], [0, 26, -425, 19, 19], [0, 17, -462, 18, 16], [0, 15, -487, 12, 11], [0, 15, -493, 3, 3]], 0.6);
+		loft(rail, f.alu, [[0, 81, 62, 16, 21], [0, 72, -42, 16, 21], [0, 54, -202, 16, 21],
+			[0, 43, -323, 16, 21], [0, 34, -377, 16, 21]], 0.48);
+		loft(rail, f.porcelain, [[0, 36, -368, 18, 23], [0, 28, -401, 19, 23], [0, 19, -458, 19, 19],
+			[0, 17, -482, 18, 16], [0, 15, -489, 16, 14]], 0.46);
+		rod(rail, f.steel, [-17, 79, -2], [17, 79, -2], 4.4);
 		rod(rail, f.trim, [-24, 80, 67], [24, 80, 67], 27);
 		for (const side of [-1, 1]) {
 			rod(rail, f.steel, [24 * side, 80, 67], [26 * side, 80, 67], 8);
@@ -121,25 +124,23 @@ const makeBase = (stand: THREE.Group, f: Finishes) => {
 		loft(rail, f.porcelain, [[0, 7, 306, 20, 24], [0, 20, 304, 28, 35], [0, 69, 295, 29, 40], [0, 123, 278, 28, 37], [0, 137, 274, 27, 35]], 0.47);
 		rod(rail, f.trim, [-9, 14, 325], [9, 14, 325], 14);
 		rod(rail, f.steel, [-10, 14, 325], [10, 14, 325], 6);
-		for (const z of [-29, 290]) {
-			const y = z < 0 ? 90 : 67;
-			rod(rail, f.trim, [0, y, z], [-s * 57, y, z], 19, 15);
-		}
+		const socket = rod(rail, f.porcelain, [0, 67, 290], [-s * 57, 67, 290], 20, 15);
+		socket.geometry.scale(1, 1, 1.32);
 	}
-	for (const z of [-29, 290]) {
-		const y = z < 0 ? 90 : 67;
-		rod(stand, f.alu, [-233, y, z], [233, y, z], 15);
-	}
-	box(stand, f.porcelain, [0, 90, -29], [88, 37, 40], 11);
-	box(stand, f.button, [0, 89, -8], [57, 14, 6], 3);
+	const y = BACK_RAIL.y * 1000, z = BACK_RAIL.z * 1000;
+	// Both cross members have flattened oval sections, with the long axis
+	// front-to-back. The rear one runs directly into the rails, without cups.
+	rod(stand, f.alu, [-232, 67, 290], [232, 67, 290], 14).geometry.scale(1, 1, 1.32);
+	rod(stand, f.alu, [-256, y, z], [256, y, z], 15).geometry.scale(1, 1, 1.43);
+	rod(stand, f.porcelain, [-48, y, z], [48, y, z], 17).geometry.scale(1, 1, 1.43);
+	box(stand, f.button, [0, y, z + 22], [67, 13, 10], 4);
+	box(stand, f.steel, [0, y + 1, z + 26], [58, 9, 5], 2);
+	oval(stand, f.button, [0, y + 17, z], [6, 4, 6]);
 	box(stand, f.trim, [0, 32, 286], [243, 44, 41], 7);
 	box(stand, f.gasket, [122, 31, 290], [3, 13, 10], 1);
 	box(stand, f.trim, [0, 48, 289], [115, 12, 33], 4);
 	box(stand, f.porcelain, [0, 33, 307], [191, 33, 2], 1);
 	box(stand, f.button, [0, 46, 309], [17, 3, 2], 1);
-	oval(stand, f.button, [0, 110, -29], [5, 4, 5]);
-	// Raised slide catch at the centre of the rear brace.
-	box(stand, f.steel, [0, 89, -5], [47, 9, 4], 2);
 };
 
 const makePylons = (stand: THREE.Group, f: Finishes) => {
@@ -251,8 +252,15 @@ export class RockingChair extends THREE.Group {
 		makeHangers(seat, f);
 		this.mobile = makeSeat(seat, f);
 		batch(stand);
-		batch(seat, this.mobile.bar);
 		this.mobile.hangers.forEach(toy => batch(toy));
+	}
+
+	get backAngle (): number {
+		return this.mobile.back.rotation.x;
+	}
+
+	setRecline (degrees: number): void {
+		this.mobile.recline(THREE.MathUtils.clamp(degrees, BACK.min, BACK.max));
 	}
 
 	setRunning (on: boolean): void {
@@ -295,7 +303,7 @@ export class RockingChair extends THREE.Group {
 
 	fold (down: boolean): void {
 		this.mobile.bar.visible = true;
-		this.targetFold = down ? rad(81) : 0;
+		this.targetFold = down ? rad(69) : 0;
 	}
 
 	pose (angle = 0, folded = false, attached = true): void {
@@ -312,7 +320,7 @@ export class RockingChair extends THREE.Group {
 		for (const toy of this.mobile.hangers) {
 			toy.rotation.x = -this.mobile.bar.rotation.x - this.pivot.rotation.x;
 			// When stowed against the guard the short straps lie against the fabric.
-			toy.rotation.x += 0.85 * Math.max(0, (this.mobile.bar.rotation.x - 0.97) / 0.45);
+			toy.rotation.x += 0.28 * Math.max(0, (this.mobile.bar.rotation.x - 0.97) / 0.24);
 		}
 	}
 

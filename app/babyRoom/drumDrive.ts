@@ -2,6 +2,7 @@ import * as THREE from "three";
 import type {RigidBody, World} from "@dimforge/rapier3d-compat";
 import {STEP} from "./roomBodies";
 import {DRIVE, CASTER} from "./drumWheels";
+import type {DriveState} from "./roomState";
 
 // Duration (s), forward speed (m/s), turn rate (rad/s). These are motor
 // targets, never imposed velocities. Positive yaw turns local +z toward +x.
@@ -36,6 +37,26 @@ export class DrumDrive {
 	constructor (world: World, body: RigidBody) {
 		this.world = world;
 		this.body = body;
+	}
+
+	snapshot (): DriveState {
+		const {phase, elapsed, avoid, escape, turn, speed, yaw, spin, steering} = this;
+		return {phase, elapsed, avoid, escape, turn, speed, yaw,
+			spin: spin.map(x => x % (2 * Math.PI)), steering: steering % (2 * Math.PI)};
+	}
+
+	restore (saved: DriveState): void {
+		if (!dance[saved.phase])
+			return;
+		this.phase = saved.phase;
+		this.elapsed = saved.elapsed;
+		this.avoid = saved.avoid;
+		this.escape = saved.escape;
+		this.turn = saved.turn;
+		this.speed = saved.speed;
+		this.yaw = saved.yaw;
+		this.steering = saved.steering;
+		this.spin.splice(0, 3, ...saved.spin);
 	}
 
 	reset (): void {

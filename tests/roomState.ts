@@ -1,0 +1,67 @@
+import {strict as assert} from "assert";
+import {readRoom, writeRoom, SAVE_INTERVAL, RoomState} from "../app/babyRoom/roomState";
+import {HangingToy} from "../app/babyRoom/rockerMotion";
+import * as THREE from "three";
+
+
+const body = {position: [0, 0, 0], rotation: [0, 0, 0, 1], linear: [0, 1, 0], angular: [0, 0, -1], sleeping: false};
+const toy = new HangingToy(0.102, 1.45);
+toy.pull(new THREE.Vector3(0.04, -0.07, 0.03));
+toy.step(1 / 120);
+const sample: RoomState = {
+	bodies: {"tiger-sofa": body, "kub-drum": body},
+	drum: {powered: true, lightPhase: 2.1, drive: {
+		phase: 1, elapsed: 0.4, avoid: 0, escape: -1, turn: 1, speed: 0.2, yaw: 0, spin: [1, 2, 3], steering: 0.4,
+	}},
+	chair: {powered: true, recline: 124, folded: false, attached: true, bar: 0, angle: 0.1,
+		speed: 0.35, free: true, toys: [toy.snapshot(), toy.snapshot()]},
+};
+
+let raw: string | null = null;
+const original = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+try {
+	Object.defineProperty(globalThis, "localStorage", {configurable: true, value: {
+		getItem: () => raw,
+		setItem: (key: string, data: string) => {
+			assert(key.startsWith("klstudio.baby-room."));
+			raw = data;
+		},
+	}});
+	assert.equal(SAVE_INTERVAL, 180000);
+	assert.equal(readRoom(), null);
+	assert(writeRoom(sample));
+	const saved = readRoom();
+	assert.deepEqual(saved, sample, "snapshots without slippers remain usable");
+	const shoes = {...sample.bodies,
+		"left-slipper": {...body, position: [-0.75, 0, 0.18], sleeping: true},
+		"right-slipper": {...body, position: [0.51, 0.27, 0.3]},
+	};
+	assert(writeRoom({...sample, bodies: shoes}));
+	assert.deepEqual(readRoom()?.bodies, shoes);
+	raw = JSON.stringify({...sample, bodies: {...shoes, "left-slipper": {...body, position: [0, 100, 0]}}});
+	assert.equal(readRoom(), null);
+	const restored = new HangingToy(0.102, 1.45);
+	const {direction, displacement} = saved.chair.toys[0];
+	restored.restore(direction, displacement);
+	toy.step(1 / 120);
+	restored.step(1 / 120);
+	assert(toy.direction.distanceTo(restored.direction) < 1e-8, "pendulum momentum must survive a reload");
+
+	raw = "not JSON";
+	assert.equal(readRoom(), null);
+	raw = JSON.stringify({...sample, chair: {...sample.chair, recline: 999}});
+	assert.equal(readRoom(), null);
+	raw = JSON.stringify({...sample, bodies: {...sample.bodies, "kub-drum": {...body, rotation: [0, 0, 0, 0]}}});
+	assert.equal(readRoom(), null);
+	Object.defineProperty(globalThis, "localStorage", {configurable: true, get () {
+		throw new Error("storage disabled");
+	}});
+	assert.equal(readRoom(), null);
+	assert.equal(writeRoom(sample), false);
+}
+finally {
+	if (original)
+		Object.defineProperty(globalThis, "localStorage", original);
+	else
+		Reflect.deleteProperty(globalThis, "localStorage");
+}

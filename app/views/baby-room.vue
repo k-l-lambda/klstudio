@@ -5,49 +5,62 @@
 			<canvas ref="canvas"></canvas>
 		</div>
 
-		<div class="toolbar">
-			<button v-for="p of presets" :key="p.name"
-				:class="{active: preset === p.name}"
-				@click="setPreset(p.name)"
-			>{{p.label}}</button>
-			<button class="copy" title="复制当前机位链接（位置、目标、视角、滚转），打开即可复现" @click="copyCamera">复制机位</button>
-		</div>
-
-		<div v-if="views.length" class="angles" role="group" aria-label="参考图机位">
-			<span>参考图</span>
-			<button v-for="(v, i) of views" :key="v.label" :class="{active: angle === i + 1}"
-				@click="setAngle(i + 1)"
-			>{{i + 1}} {{v.label}}</button>
-		</div>
-		<a v-else-if="preset === 'kub-drum' || preset === 'rocking-chair'" class="studio-link" :href="`#/baby-room?studio=1&view=${preset}`" target="_blank" rel="noopener">独立展示 · 参考机位 ↗</a>
-
-		<div v-if="hud" class="chair-tools" :style="{left: hud.x + 'px', top: hud.y + 'px'}" role="group" aria-label="摇椅控制"
-			@pointerenter="keepHud" @pointerleave="leaveHud">
-			<button class="power" :class="{active: rocking}" :aria-pressed="rocking" @click="toggleRocking">
-				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+		<div class="panel-actions" @keydown.esc="closePanel">
+			<button v-if="powered" class="drum-off power" title="乐手鼓关机" aria-label="乐手鼓关机" @click="togglePower">
+				<svg width="19" height="19" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
 					<path d="M8 1.5V8M4.3 3.9a5.9 5.9 0 1 0 7.4 0" />
 				</svg>
-				摇椅 · {{rocking ? "关机" : "开机"}}
 			</button>
-			<label class="recline">靠背
-				<input type="range" :min="back.min" :max="back.max" v-model.number="recline" @input="adjustBack" />
-				<output>{{recline}}°</output>
-			</label>
-			<button @click="foldBar">{{!attached ? "装上拱架" : folded ? "竖起拱架" : "放下拱架"}}</button>
-		</div>
-
-		<div class="toast" v-if="toast">{{toast}}</div>
-
-		<div v-if="(physicsReady && !showChair) || studioModel === 'kub-drum'" class="play-tools" :class="{studio: studioModel}">
-			<button class="power" :aria-pressed="powered" :class="{active: powered}" @click="togglePower">
-				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
-					<path d="M8 1.5V8M4.3 3.9a5.9 5.9 0 1 0 7.4 0" />
+			<button ref="panelButton" class="panel-toggle" :aria-expanded="String(panelOpen)" aria-controls="room-panel"
+				:title="panelOpen ? '收起控制面板' : '展开控制面板'" @click="togglePanel">
+				<svg width="17" height="17" viewBox="0 0 20 20" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
+					<path d="M2 6h4m4 0h8M2 14h9m4 0h3" /><circle cx="8" cy="6" r="2" /><circle cx="13" cy="14" r="2" />
 				</svg>
-				{{studioModel ? '鼓面灯光' : '乐手鼓'}} · {{powered ? '关机' : '开机'}}
+				控制
+				<svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.5">
+					<path :d="panelOpen ? 'M2 8l4-4 4 4' : 'M2 4l4 4 4-4'" />
+				</svg>
 			</button>
-			<button v-if="physicsReady" @click="resetModels">物件复位</button>
 		</div>
+
+		<div id="room-panel" :class="{panel: panelOpen}" @keydown.esc="closePanel">
+			<template v-if="panelOpen">
+				<section v-for="group of presetGroups" :key="group.title" class="toolbar">
+					<h3>{{group.title}}</h3>
+					<button v-for="p of group.items" :key="p.name" :class="{active: preset === p.name}" @click="setPreset(p.name)">{{p.label}}</button>
+				</section>
+				<section v-if="views.length" class="angles">
+					<h3>参考图机位</h3>
+					<button v-for="(v, i) of views" :key="v.label" :class="{active: angle === i + 1}" @click="setAngle(i + 1)">{{i + 1}} {{v.label}}</button>
+				</section>
+			</template>
+			<section v-if="panelOpen ? hasChair : hud" class="chair-tools" :class="{floating: !panelOpen}"
+				:style="!panelOpen && hud ? {left: hud.x + 'px', top: hud.y + 'px'} : {}" aria-label="摇椅控制"
+				@pointerenter="keepHud" @pointerleave="leaveHud">
+				<h3 v-if="panelOpen">摇椅控制</h3>
+				<button class="power" :class="{active: rocking}" :aria-pressed="rocking" @click="toggleRocking">
+					<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+						<path d="M8 1.5V8M4.3 3.9a5.9 5.9 0 1 0 7.4 0" />
+					</svg>
+					摇椅 · {{rocking ? "关机" : "开机"}}
+				</button>
+				<label class="recline">靠背
+					<input type="range" :min="back.min" :max="back.max" v-model.number="recline" @input="adjustBack" />
+					<output>{{recline}}°</output>
+				</label>
+				<button @click="foldBar">{{!attached ? "装上拱架" : folded ? "竖起拱架" : "放下拱架"}}</button>
+			</section>
+			<section v-if="panelOpen" class="tools">
+				<h3>工具</h3>
+				<button class="copy" title="复制位置、目标、视角与滚转参数" @click="copyCamera">复制机位</button>
+				<button v-if="physicsReady" @click="resetModels">物件复位</button>
+				<a v-if="!studioModel && viewsForPreset" class="studio-link" :href="`#/baby-room?studio=1&view=${preset}`" target="_blank" rel="noopener">独立展示 · 参考机位 ↗</a>
+			</section>
+		</div>
+		<div class="toast" v-if="toast" role="status">{{toast}}</div>
+
 		<div v-if="showChair && !studioModel" class="hint">靠近或轻触摇椅显示控制 · 拖动座椅或挂件</div>
+		<div v-else-if="(preset === 'kub-drum' || studioModel === 'kub-drum') && !powered" class="hint">轻触鼓圈上的电源键开机</div>
 		<div v-else-if="physicsReady" class="hint">拖动物件施力 · 松手抛出 · 拖动空白旋转视角</div>
 		<div v-else-if="!views.length" class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
 	</div>
@@ -55,14 +68,25 @@
 
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
-	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION, CHAIR_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
 	import {createTigerSofa} from "../babyRoom/models/tigerSofa";
 	import {createKubDrum} from "../babyRoom/models/kubDrum";
 	import {RockingChair} from "../babyRoom/models/rockingChair";
 	import {BACK} from "../babyRoom/chairDimensions";
 	import {ROCKER_VIEWS} from "../babyRoom/rockerViews";
 	import {KUB_DRUM_VIEWS} from "../babyRoom/kubDrumViews";
+	import {createCockSlipper} from "../babyRoom/models/cockSlipper";
+	import {COCK_SLIPPER_VIEWS} from "../babyRoom/cockSlipperViews";
+	import {readRoom, writeRoom, SAVE_INTERVAL} from "../babyRoom/roomState";
 
+
+	const models = {
+		sofa: {create: createTigerSofa, views: []},
+		"kub-drum": {create: createKubDrum, views: KUB_DRUM_VIEWS},
+		"rocking-chair": {create: () => new RockingChair(), views: ROCKER_VIEWS},
+		"cock-slipper": {create: createCockSlipper, views: COCK_SLIPPER_VIEWS},
+	};
+	type Model = keyof typeof models;
 
 	export default defineComponent({
 		name: "baby-room",
@@ -71,6 +95,9 @@
 			return {
 				presets: CAMERA_PRESETS.filter(p => p.name !== "play" || this.$route.query.studio !== "1"),
 				physicsReady: false,
+				saveTimer: 0,
+				saveFailed: false,
+				panelOpen: false,
 				powered: false,
 				press: null as {id: number, x: number, y: number, hit: RoomControl} | null,
 				hud: null as {x: number, y: number} | null,
@@ -91,8 +118,23 @@
 		},
 
 		computed: {
+			presetGroups () {
+				return [
+					{title: "场景机位", items: this.presets.filter(p => !p.model)},
+					{title: this.studioModel ? "切换物件" : "物件特写", items: this.presets.filter(p => p.model)},
+				];
+			},
+
 			views () {
-				return this.studioModel === "rocking-chair" ? ROCKER_VIEWS : this.studioModel === "kub-drum" ? KUB_DRUM_VIEWS : [];
+				return models[this.studioModel as Model]?.views ?? [];
+			},
+
+			viewsForPreset (): boolean {
+				return !!models[this.preset as Model]?.views.length;
+			},
+
+			hasChair (): boolean {
+				return !this.studioModel || this.studioModel === "rocking-chair";
 			},
 
 			showChair (): boolean {
@@ -110,15 +152,41 @@
 			const studio = query.studio === "1";
 			if (studio) {
 				this.room.setStudio(true);
-				this.studioModel = query.model === "rocking-chair" || query.model === "kub-drum" ? query.model : "sofa";
+				this.studioModel = typeof query.model === "string" && Object.hasOwn(models, query.model) ? query.model : "sofa";
 			}
 			else {
 				this.room.addModel(createTigerSofa(), {position: [-1.15, 0, -0.95], rotationY: 0.55});
 				this.room.addModel(createKubDrum(), {position: DRUM_POSITION, rotationY: 0.1});
 				this.room.addModel(new RockingChair(), {position: CHAIR_POSITION, rotationY: -0.14});
-				this.room.enablePhysics().then(() => {
-					if (this.room)
-						this.physicsReady = true;
+				// Use the studio arrangement only for the initial placement. Each
+				// shoe becomes a top-level draggable model with its own saved pose.
+				const pair = createCockSlipper();
+				pair.position.set(...SLIPPER_POSITION);
+				pair.rotation.y = -0.34;
+				pair.updateMatrixWorld();
+				for (const shoe of [...pair.children]) {
+					const position = pair.localToWorld(shoe.position.clone());
+					this.room.addModel(shoe, {position: position.toArray(), rotationY: pair.rotation.y});
+				}
+				const saved = readRoom();
+				if (saved) {
+					this.powered = saved.drum.powered;
+					this.room.setDrumPower(this.powered, saved.drum.lightPhase);
+					if (query.fold === undefined && query.swing === undefined) {
+						this.room.chair!.restore(saved.chair);
+						this.recline = saved.chair.recline;
+						this.folded = saved.chair.folded;
+						this.attached = saved.chair.attached;
+						this.rocking = saved.chair.powered;
+					}
+				}
+				this.room.enablePhysics(saved).then(() => {
+					if (!this.room)
+						return;
+					this.physicsReady = true;
+					this.saveTimer = window.setInterval(this.saveRoom, SAVE_INTERVAL);
+					window.addEventListener("pagehide", this.saveRoom);
+					document.addEventListener("visibilitychange", this.saveWhenHidden);
 				}).catch(error => {
 					console.error("Baby Room physics", error);
 					if (this.room)
@@ -131,13 +199,13 @@
 			const view = query.view;
 			this.setPreset(typeof view === "string" && this.presets.some(p => p.name === view)
 				? view : studio ? this.studioModel : "door");
+			if (this.room.chair && (query.fold !== undefined || query.swing !== undefined)) {
+				this.folded = query.fold === "1";
+				this.attached = query.fold !== "off";
+				const swing = Number(query.swing);
+				this.room.chair.pose(Math.abs(swing) <= 14 ? swing : 0, this.folded, this.attached);
+			}
 			if (typeof query.cam === "string") {
-				if (this.room.chair) {
-					this.folded = query.fold === "1";
-					this.attached = query.fold !== "off";
-					const swing = Number(query.swing);
-					this.room.chair.pose(Math.abs(swing) <= 14 ? swing : 0, this.folded, this.attached);
-				}
 				const c = query.cam.split(",").map(Number);
 				if (c.length >= 6 && c.every(Number.isFinite))
 					this.room.setCamera([c[0], c[1], c[2]], [c[3], c[4], c[5]], c[6], c.length > 7 ? c[7] : 0);
@@ -170,6 +238,10 @@
 		},
 
 		beforeUnmount () {
+			this.saveRoom();
+			clearInterval(this.saveTimer);
+			window.removeEventListener("pagehide", this.saveRoom);
+			document.removeEventListener("visibilitychange", this.saveWhenHidden);
 			clearTimeout(this.toastTimer);
 			this.observer?.disconnect();
 			window.removeEventListener("blur", this.cancelControl);
@@ -184,6 +256,33 @@
 		},
 
 		methods: {
+			saveWhenHidden (): void {
+				if (document.hidden)
+					this.saveRoom();
+			},
+
+			saveRoom (): void {
+				if (!this.physicsReady || this.studioModel)
+					return;
+				const state = this.room?.snapshot();
+				if (state) {
+					const ok = writeRoom(state);
+					if (!ok && !this.saveFailed)
+						this.showToast("无法在本机保存物件状态");
+					this.saveFailed = !ok;
+				}
+			},
+
+			togglePanel (): void {
+				this.hideHud();
+				this.panelOpen = !this.panelOpen;
+			},
+
+			closePanel (): void {
+				this.panelOpen = false;
+				(this.$refs.panelButton as HTMLButtonElement).focus();
+			},
+
 			keepHud (): void {
 				clearTimeout(this.hideTimer);
 				this.hideTimer = 0;
@@ -215,6 +314,8 @@
 			},
 
 			updateHud (event: PointerEvent): void {
+				if (this.panelOpen)
+					return;
 				const bounds = this.room?.chairBounds();
 				if (!bounds) {
 					this.hud = null;
@@ -243,6 +344,7 @@
 			pressControl (event: PointerEvent): void {
 				if (!event.isPrimary || event.button !== 0 || !this.room?.controls.enabled)
 					return;
+				this.panelOpen = false;
 				this.updateHud(event);
 				const hit = this.room.pickControl(event.clientX, event.clientY);
 				if (!hit)
@@ -340,6 +442,7 @@
 				this.recline = BACK.neutral;
 				this.room?.resetModels();
 				this.setPreset("play");
+				this.saveRoom();
 			},
 
 			clearAngle (): void {
@@ -374,13 +477,13 @@
 				this.hideHud();
 				this.preset = name;
 				if (this.room && this.studioModel) {
-					const model = name === "sofa" || name === "kub-drum" || name === "rocking-chair" ? name : this.studioModel;
+					const model = this.presets.find(p => p.name === name)?.model ? name : this.studioModel;
 					if (model !== this.studioModel || !this.room.models.children.length) {
 						this.powered = this.rocking = this.folded = false;
 						this.attached = true;
 						this.recline = BACK.neutral;
 						this.room.clearModels();
-						this.room.addModel(model === "rocking-chair" ? new RockingChair() : model === "kub-drum" ? createKubDrum() : createTigerSofa());
+						this.room.addModel(models[model as Model].create());
 						this.studioModel = model;
 					}
 				}
@@ -398,7 +501,8 @@
 				const query = {...this.$route.query, cam: values.join(","), view: !this.studioModel && this.showChair ? "rocking-chair" : undefined, angle: undefined,
 					model: this.views.length ? this.studioModel : undefined,
 					recline: this.room?.chair && this.recline !== BACK.neutral ? String(this.recline) : undefined,
-					fold: !this.attached ? "off" : this.folded ? "1" : undefined,
+					// An explicit upright pose overrides a folded chair in local storage.
+					fold: !this.attached ? "off" : this.folded ? "1" : this.showChair ? "0" : undefined,
 					swing: this.room?.chair?.pivot.rotation.x ? n(this.room.chair.pivot.rotation.x * 180 / Math.PI, 3) : undefined};
 				const href = this.$router.resolve({path: this.$route.path, query}).href;
 				return location.origin + location.pathname + href;
@@ -459,125 +563,88 @@
 
 	.stage canvas { touch-action: none; }
 
-	.play-tools
-	{
+	.panel-actions, .panel, .chair-tools.floating {
 		position: absolute;
-		left: 12px;
-		bottom: 38px;
 		display: flex;
-		gap: 6px;
+		color: #554638;
+		font-size: 13px;
 	}
-
-	.play-tools.studio { bottom: 12px; }
-	.chair-tools {
-		position: absolute;
-		transform: translate(-50%, -50%);
-		display: flex;
-		flex-wrap: wrap;
+	.panel-actions {
+		top: 12px;
+		right: 12px;
+		gap: 8px;
+	}
+	button, .studio-link {
+		display: inline-flex;
 		align-items: center;
 		justify-content: center;
 		gap: 6px;
+		padding: 6px 10px;
+		min-height: 32px;
+		border: 1px solid #ded5ca;
+		border-radius: 10px;
+		background: #fffefa;
+		color: inherit;
+		font: inherit;
+		cursor: pointer;
+		text-decoration: none;
+	}
+	button:hover, .studio-link:hover { background: #f4eee6; }
+	button:focus-visible, .studio-link:focus-visible { outline: 2px solid #367370; outline-offset: 2px; }
+	button.active, .panel-toggle[aria-expanded="true"] { background: #806246; border-color: #806246; color: white; }
+	.panel-actions button {
+		height: 38px;
+		border-radius: 19px;
+		box-shadow: 0 2px 8px #3e30211a;
+	}
+	.panel-actions .drum-off, .chair-tools button.active { color: white; background: #166e70; border-color: #166e70; }
+	.drum-off { width: 38px; padding: 0; }
+	.power:hover { filter: brightness(1.09); box-shadow: 0 0 0 2px #559b9840; }
+	.panel, .chair-tools.floating {
+		border: 1px solid #c9b9a69c;
+		background: rgba(255, 252, 246, 0.97);
+		box-shadow: 0 5px 22px #412c1424;
+	}
+	.panel {
+		top: 58px;
+		right: 12px;
+		width: min(294px, calc(100% - 24px));
+		max-height: calc(100% - 76px);
+		box-sizing: border-box;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		border-radius: 17px;
+		flex-direction: column;
+		padding: 14px;
+		gap: 13px;
+	}
+	.panel section, .chair-tools.floating {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 6px;
+	}
+	.panel section + section { border-top: 1px solid #e7ded3; padding-top: 11px; }
+	.panel h3 { flex-basis: 100%; margin: 0 0 2px; font-size: 12px; font-weight: 600; color: #877360; }
+	.panel button { flex: 1 0 auto; }
+	.panel .angles button { flex: 0 0 calc((100% - 12px) / 3); padding-inline: 3px; }
+	.studio-link { flex-basis: 100%; color: #276762; }
+	.chair-tools.floating {
+		transform: translate(-50%, -50%);
+		justify-content: center;
 		width: max-content;
 		max-width: calc(100% - 28px);
 		padding: 6px;
-		border: 1px solid #b4a49075;
-		border-radius: 22px;
-		background: rgba(255, 252, 246, 0.94);
-		box-shadow: 0 4px 16px #412c141c;
+		border-radius: 20px;
 	}
-	.chair-tools button { white-space: nowrap; }
-	.power:hover { filter: brightness(1.09); box-shadow: 0 0 0 2px #559b9840; }
-	.recline {
-		display: flex;
-		align-items: center;
-		gap: 6px;
-		padding: 5px 10px;
-		border: 1px solid #c9b9a6;
-		border-radius: 16px;
-		background: rgba(255, 255, 255, 0.92);
-		color: #5a4a3a;
-		font-size: 13px;
-	}
+	.recline { display: flex; align-items: center; gap: 6px; padding: 5px 8px; }
 	.recline input { margin: 0; width: 112px; accent-color: #557373; }
 	.recline output { min-width: 32px; font-variant-numeric: tabular-nums; }
+	.panel .recline { order: 1; flex-basis: 100%; }
+	.panel .recline input { flex: 1; }
 	@media (max-width: 450px) {
 		.recline { order: 1; flex-basis: 100%; }
 		.recline input { flex: 1; }
-	}
-
-	.chair-tools button.active { color: white; background: #557373; border-color: #557373; }
-	.power { display: flex; align-items: center; gap: 5px; }
-	.play-tools .power.active { color: white; background: #076b70; border-color: #076b70; }
-
-	@media (max-width: 660px)
-	{
-		.play-tools.studio { bottom: 82px; }
-		.play-tools button, .chair-tools button, a.studio-link { padding: 5px 7px; font-size: 12px; }
-	}
-
-	@media (max-width: 370px)
-	{
-		.baby-room .studio-link { bottom: 78px; }
-	}
-
-	.toolbar
-	{
-		position: absolute;
-		top: 12px;
-		right: 12px;
-		display: flex;
-		gap: 6px;
-	}
-
-	.angles, .studio-link
-	{
-		position: absolute;
-		bottom: 38px;
-		right: 12px;
-		display: flex;
-		align-items: center;
-		justify-content: flex-end;
-		flex-wrap: wrap;
-		max-width: calc(100% - 24px);
-		gap: 4px;
-		color: #715d4b;
-		font-size: 12px;
-	}
-
-	.angles { bottom: 12px; }
-	.angles span { margin-right: 4px; }
-	.studio-link { text-decoration: none; }
-
-	.toolbar button, .angles button, .play-tools button, .chair-tools button, .studio-link
-	{
-		padding: 4px 12px;
-		border: 1px solid #c9b9a6;
-		border-radius: 14px;
-		background: rgba(255, 255, 255, 0.85);
-		color: #5a4a3a;
-		font-size: 13px;
-		cursor: pointer;
-	}
-
-	.toolbar button.active, .angles button.active
-	{
-		background: #8a6a4a;
-		border-color: #8a6a4a;
-		color: white;
-	}
-
-	.toolbar button.copy
-	{
-		margin-left: 6px;
-	}
-
-	@media (max-width: 700px)
-	{
-		.toolbar { gap: 3px; right: 6px; left: 42px; flex-wrap: wrap; justify-content: flex-end; }
-		.toolbar button, .angles button { padding: 5px; font-size: 12px; }
-		.angles span { display: none; }
-		.angles { justify-content: center; }
-		.toolbar button.copy { margin-left: 0; }
 	}
 
 	.toast

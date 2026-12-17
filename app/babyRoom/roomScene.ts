@@ -38,6 +38,10 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 ];
 
 
+export type RoomControl = {kind: "chair-power" | "drum-power"}
+	| {kind: "swing", axis: THREE.Vector2, angle: number}
+	| {kind: "toy", index: number, plane: THREE.Plane, offset: THREE.Vector3};
+
 export interface ModelOptions {
 	position?: [number, number, number];
 	rotationY?: number;     // radians
@@ -78,6 +82,8 @@ export class RoomScene {
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
 	chair: RockingChair | null = null;
+	private readonly pointer = new THREE.Raycaster();
+	private hovered: "chair-power" | "drum-power" | null = null;
 	private followDrum = false;
 	private readonly lastDrumPosition = new THREE.Vector3();
 	private renderPending = false;
@@ -277,6 +283,7 @@ export class RoomScene {
 
 
 	removeModel (object: THREE.Object3D): void {
+		this.hoverPower(null);
 		if (object === this.chair)
 			this.chair = null;
 		if (object === this.drum)
@@ -312,12 +319,38 @@ export class RoomScene {
 	}
 
 
-	// Use the closest visible surface so a control behind an upright cannot
-	// steal a pointer press. The controller keeps the local slope while dragging.
-	pickControl (e: PointerEvent): "power" | THREE.Vector2 | null {
+	// Project just the stand's extrema, not its moving parts or ground shadow.
+	// The HUD stays still as the seat rocks, including in wide room views.
+	chairBounds (): THREE.Box2 | null {
+		if (!this.chair)
+			return null;
+		const canvas = this.renderer.domElement;
+		const bounds = new THREE.Box2(), p = new THREE.Vector3();
+		for (const side of [-1, 1]) {
+			for (const [y, z] of [[0, -0.49], [0, 0.34], [0.91, -0.01], [0.42, 0.41], [0.67, -0.29]]) {
+				p.set(0.305 * side, y, z).applyMatrix4(this.chair.pivot.parent.matrixWorld).project(this.camera);
+				if (p.z >= -1 && p.z <= 1)
+					bounds.expandByPoint(new THREE.Vector2((p.x + 1) * canvas.clientWidth / 2, (1 - p.y) * canvas.clientHeight / 2));
+			}
+		}
+		return bounds.isEmpty() ? null : bounds;
+	}
+
+
+	private cast (x: number, y: number): void {
 		const {left, top, width, height} = this.renderer.domElement.getBoundingClientRect();
-		const ray = new THREE.Raycaster();
-		ray.setFromCamera(new THREE.Vector2(2 * (e.clientX - left) / width - 1, 1 - 2 * (e.clientY - top) / height), this.camera);
+		this.pointer.setFromCamera(new THREE.Vector2(2 * (x - left) / width - 1, 1 - 2 * (y - top) / height), this.camera);
+	}
+
+
+	// Only test all the geometry on hover if the ray intersects a key first.
+	// The full hit test stops the switch being activated through another part.
+	pickControl (x: number, y: number, keysOnly = false): RoomControl | null {
+		this.cast(x, y);
+		const ray = this.pointer;
+		if (keysOnly && !(this.drum && ray.intersectObject(this.drum.powerKey).length)
+			&& !(this.chair && ray.intersectObject(this.chair.powerKey).length))
+			return null;
 		const hit = ray.intersectObjects(this.models.children, true).find(h => {
 			if (h.object.name === "contact-shadow")
 				return false;
@@ -330,10 +363,40 @@ export class RoomScene {
 		if (!hit)
 			return null;
 		if (hit.object === this.drum?.powerKey)
-			return "power";
-		if (this.chair && this.chair.pivot.getObjectById(hit.object.id))
-			return this.chair.dragAxis(hit.point, this.camera, width, height);
-		return null;
+			return {kind: "drum-power"};
+		if (hit.object === this.chair?.powerKey)
+			return {kind: "chair-power"};
+		if (keysOnly || !this.chair || !this.chair.pivot.getObjectById(hit.object.id))
+			return null;
+		const index = this.chair.toyIndex(hit.object);
+		if (index >= 0) {
+			const normal = this.camera.getWorldDirection(new THREE.Vector3());
+			const offset = this.chair.toyCentre(index).sub(hit.point);
+			return {kind: "toy", index, offset, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, hit.point)};
+		}
+		const canvas = this.renderer.domElement;
+		return {kind: "swing", angle: this.chair.pivot.rotation.x,
+			axis: this.chair.dragAxis(hit.point, this.camera, canvas.clientWidth, canvas.clientHeight)};
+	}
+
+
+	dragToy (e: PointerEvent, hit: Extract<RoomControl, {kind: "toy"}>): void {
+		this.cast(e.clientX, e.clientY);
+		const point = this.pointer.ray.intersectPlane(hit.plane, new THREE.Vector3());
+		if (point && this.chair)
+			this.chair.pullToy(hit.index, this.chair.pivot.parent.worldToLocal(point.add(hit.offset)));
+	}
+
+
+	hoverPower (control: RoomControl | null): void {
+		const key = control?.kind === "chair-power" || control?.kind === "drum-power" ? control.kind : null;
+		if (key === this.hovered)
+			return;
+		this.hovered = key;
+		this.chair?.highlight(key === "chair-power");
+		this.drum?.highlight(key === "drum-power");
+		this.renderer.domElement.style.cursor = key ? "pointer" : "";
+		this.requestRender();
 	}
 
 

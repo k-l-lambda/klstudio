@@ -1,6 +1,6 @@
 <template>
-	<div class="baby-room">
-		<div class="stage" ref="stage" @pointerdown.capture="pressControl" @pointermove="dragSeat" @pointerup.capture="releaseControl"
+	<div class="baby-room" @pointerleave="leaveRoom">
+		<div class="stage" ref="stage" @pointerdown.capture="pressControl" @pointermove="moveControl" @pointerleave="leaveStage" @pointerup.capture="releaseControl"
 			@pointercancel="cancelControl" @lostpointercapture="cancelControl">
 			<canvas ref="canvas"></canvas>
 		</div>
@@ -21,12 +21,18 @@
 		</div>
 		<a v-else-if="preset === 'kub-drum' || preset === 'rocking-chair'" class="studio-link" :href="`#/baby-room?studio=1&view=${preset}`" target="_blank" rel="noopener">独立展示 · 参考机位 ↗</a>
 
-		<div v-if="showChair" class="chair-tools" :class="{studio: studioModel}">
+		<div v-if="hud" class="chair-tools" :style="{left: hud.x + 'px', top: hud.y + 'px'}" role="group" aria-label="摇椅控制"
+			@pointerenter="keepHud" @pointerleave="leaveHud">
+			<button class="power" :class="{active: rocking}" :aria-pressed="rocking" @click="toggleRocking">
+				<svg width="14" height="14" viewBox="0 0 16 16" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round">
+					<path d="M8 1.5V8M4.3 3.9a5.9 5.9 0 1 0 7.4 0" />
+				</svg>
+				摇椅 · {{rocking ? "关机" : "开机"}}
+			</button>
 			<label class="recline">靠背
 				<input type="range" :min="back.min" :max="back.max" v-model.number="recline" @input="adjustBack" />
 				<output>{{recline}}°</output>
 			</label>
-			<button :class="{active: rocking}" :aria-pressed="rocking" @click="toggleRocking">{{rocking ? "停止摇摆" : "开始摇摆"}}</button>
 			<button @click="foldBar">{{!attached ? "装上拱架" : folded ? "竖起拱架" : "放下拱架"}}</button>
 		</div>
 
@@ -41,7 +47,7 @@
 			</button>
 			<button v-if="physicsReady" @click="resetModels">物件复位</button>
 		</div>
-		<div v-if="showChair && !studioModel" class="hint">拖动座椅摇摆 · 拖动空白旋转视角</div>
+		<div v-if="showChair && !studioModel" class="hint">靠近或轻触摇椅显示控制 · 拖动座椅或挂件</div>
 		<div v-else-if="physicsReady" class="hint">拖动物件施力 · 松手抛出 · 拖动空白旋转视角</div>
 		<div v-else-if="!views.length" class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
 	</div>
@@ -49,7 +55,7 @@
 
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
-	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION, CHAIR_POSITION} from "../babyRoom/roomScene";
+	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION, CHAIR_POSITION, type RoomControl} from "../babyRoom/roomScene";
 	import {createTigerSofa} from "../babyRoom/models/tigerSofa";
 	import {createKubDrum} from "../babyRoom/models/kubDrum";
 	import {RockingChair} from "../babyRoom/models/rockingChair";
@@ -66,7 +72,9 @@
 				presets: CAMERA_PRESETS.filter(p => p.name !== "play" || this.$route.query.studio !== "1"),
 				physicsReady: false,
 				powered: false,
-				press: null as {id: number, x: number, y: number, angle: number, axis: {x: number, y: number} | null} | null,
+				press: null as {id: number, x: number, y: number, hit: RoomControl} | null,
+				hud: null as {x: number, y: number} | null,
+				hideTimer: 0,
 				preset: "door",
 				studioModel: "",
 				rocking: false,
@@ -146,8 +154,11 @@
 			}
 
 			window.addEventListener("blur", this.cancelControl);
+			window.addEventListener("blur", this.hideHud);
 			this.room.controls.addEventListener("start", this.clearAngle);
+			this.room.controls.addEventListener("change", this.hideHud);
 			this.observer = new ResizeObserver(() => {
+				this.hideHud();
 				this.room?.resize(stage.clientWidth, stage.clientHeight);
 				if (this.angle)
 					this.setAngle(this.angle);
@@ -162,7 +173,10 @@
 			clearTimeout(this.toastTimer);
 			this.observer?.disconnect();
 			window.removeEventListener("blur", this.cancelControl);
+			window.removeEventListener("blur", this.hideHud);
+			clearTimeout(this.hideTimer);
 			this.room?.controls.removeEventListener("start", this.clearAngle);
+			this.room?.controls.removeEventListener("change", this.hideHud);
 			this.room?.dispose();
 			this.room = null;
 			if ((window as any).babyRoom)
@@ -170,44 +184,114 @@
 		},
 
 		methods: {
+			keepHud (): void {
+				clearTimeout(this.hideTimer);
+				this.hideTimer = 0;
+			},
+
+			hideHud (): void {
+				this.keepHud();
+				this.hud = null;
+				this.room?.hoverPower(null);
+			},
+
+			leaveHud (event: PointerEvent): void {
+				if (event.pointerType !== "touch" && this.hud && !this.hideTimer) {
+					this.hideTimer = window.setTimeout(() => {
+						this.hud = null;
+						this.hideTimer = 0;
+					}, 230);
+				}
+			},
+
+			leaveStage (event: PointerEvent): void {
+				this.room?.hoverPower(null);
+				this.leaveHud(event);
+			},
+
+			leaveRoom (event: PointerEvent): void {
+				if (event.pointerType !== "touch")
+					this.hideHud();
+			},
+
+			updateHud (event: PointerEvent): void {
+				const bounds = this.room?.chairBounds();
+				if (!bounds) {
+					this.hud = null;
+					return;
+				}
+				const rect = (this.$refs.stage as HTMLElement).getBoundingClientRect();
+				const x = event.clientX - rect.left, y = event.clientY - rect.top;
+				const margin = 30;
+				if (x < bounds.min.x - margin || x > bounds.max.x + margin || y < bounds.min.y - margin || y > bounds.max.y + margin) {
+					if (event.pointerType === "touch")
+						this.hideHud();
+					else
+						this.leaveHud(event);
+					return;
+				}
+				this.keepHud();
+				// Attach to the lower edge of the projected stand. Clamp the whole
+				// panel to the viewport, above the view buttons and touch controls.
+				const half = Math.min(215, rect.width / 2);
+				const cx = Math.max(half, Math.min(rect.width - half, (bounds.min.x + bounds.max.x) / 2));
+				const cy = Math.max(100, Math.min(rect.height - (rect.width < 700 ? 137 : 75), bounds.max.y + 18));
+				if (this.hud?.x !== cx || this.hud?.y !== cy)
+					this.hud = {x: cx, y: cy};
+			},
+
 			pressControl (event: PointerEvent): void {
 				if (!event.isPrimary || event.button !== 0 || !this.room?.controls.enabled)
 					return;
-				const hit = this.room.pickControl(event);
+				this.updateHud(event);
+				const hit = this.room.pickControl(event.clientX, event.clientY);
 				if (!hit)
 					return;
-				if (hit !== "power") {
+				if (hit.kind === "swing") {
 					this.clearAngle();
 					this.room.chair?.grab();
 				}
+				if (hit.kind === "toy")
+					this.room.chair?.holdToy(hit.index, true);
 				// Claim the gesture before OrbitControls or the rigid body grab.
 				event.stopPropagation();
 				(event.currentTarget as HTMLElement).setPointerCapture(event.pointerId);
-				this.press = {
-					id: event.pointerId, x: event.clientX, y: event.clientY,
-					axis: hit === "power" ? null : hit, angle: this.room.chair?.pivot.rotation.x ?? 0,
-				};
+				this.press = {id: event.pointerId, x: event.clientX, y: event.clientY, hit};
 				this.room.controls.enabled = false;
 			},
 
-			dragSeat (event: PointerEvent): void {
+			moveControl (event: PointerEvent): void {
 				const start = this.press;
-				if (!start?.axis || start.id !== event.pointerId)
+				if (!start) {
+					if (event.pointerType !== "touch" && !event.buttons && this.room) {
+						this.updateHud(event);
+						this.room.hoverPower(this.room.pickControl(event.clientX, event.clientY, true));
+					}
 					return;
-				this.room?.chair?.drag(start.angle + (event.clientX - start.x) * start.axis.x + (event.clientY - start.y) * start.axis.y);
+				}
+				if (start.id !== event.pointerId)
+					return;
+				const hit = start.hit;
+				if (hit.kind === "swing")
+					this.room?.chair?.drag(hit.angle + (event.clientX - start.x) * hit.axis.x + (event.clientY - start.y) * hit.axis.y);
+				else if (hit.kind === "toy")
+					this.room?.dragToy(event, hit);
 				this.room?.requestRender();
 			},
 
 			cancelControl (event: PointerEvent | Event): void {
 				if (!this.press || ("pointerId" in event && this.press.id !== event.pointerId))
 					return;
-				if (this.press.axis) {
+				const hit = this.press.hit;
+				if (hit.kind === "swing")
 					this.room?.chair?.release();
-					this.room?.requestRender();
-				}
+				else if (hit.kind === "toy")
+					this.room?.chair?.holdToy(hit.index, false);
 				this.press = null;
-				if (this.room)
+				if (this.room) {
 					this.room.controls.enabled = true;
+					this.room.requestRender();
+				}
 			},
 
 			releaseControl (event: PointerEvent): void {
@@ -215,8 +299,12 @@
 				if (press?.id !== event.pointerId)
 					return;
 				this.cancelControl(event);
-				if (!press.axis && Math.hypot(event.clientX - press.x, event.clientY - press.y) < 9)
+				if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 9)
+					return;
+				if (press.hit.kind === "drum-power")
 					this.togglePower();
+				else if (press.hit.kind === "chair-power")
+					this.toggleRocking();
 			},
 
 			togglePower (): void {
@@ -263,6 +351,7 @@
 				if (!view || !this.room)
 					return;
 				this.angle = angle;
+				this.hideHud();
 				this.preset = this.studioModel;
 				if (this.room.chair) {
 					this.rocking = false;
@@ -282,6 +371,7 @@
 			setPreset (name: string): void {
 				this.clearAngle();
 				this.toast = "";
+				this.hideHud();
 				this.preset = name;
 				if (this.room && this.studioModel) {
 					const model = name === "sofa" || name === "kub-drum" || name === "rocking-chair" ? name : this.studioModel;
@@ -369,7 +459,7 @@
 
 	.stage canvas { touch-action: none; }
 
-	.play-tools, .chair-tools
+	.play-tools
 	{
 		position: absolute;
 		left: 12px;
@@ -379,8 +469,24 @@
 	}
 
 	.play-tools.studio { bottom: 12px; }
-	.chair-tools { flex-wrap: wrap; align-items: center; }
-	.chair-tools.studio { bottom: 12px; }
+	.chair-tools {
+		position: absolute;
+		transform: translate(-50%, -50%);
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		justify-content: center;
+		gap: 6px;
+		width: max-content;
+		max-width: calc(100% - 28px);
+		padding: 6px;
+		border: 1px solid #b4a49075;
+		border-radius: 22px;
+		background: rgba(255, 252, 246, 0.94);
+		box-shadow: 0 4px 16px #412c141c;
+	}
+	.chair-tools button { white-space: nowrap; }
+	.power:hover { filter: brightness(1.09); box-shadow: 0 0 0 2px #559b9840; }
 	.recline {
 		display: flex;
 		align-items: center;
@@ -394,22 +500,18 @@
 	}
 	.recline input { margin: 0; width: 112px; accent-color: #557373; }
 	.recline output { min-width: 32px; font-variant-numeric: tabular-nums; }
-	@media (max-width: 1070px) {
-		.chair-tools.studio { bottom: 54px; }
-	}
-	@media (max-width: 660px) {
-		.chair-tools { right: 12px; bottom: 76px; justify-content: center; }
-		.recline input { width: 96px; }
+	@media (max-width: 450px) {
+		.recline { order: 1; flex-basis: 100%; }
+		.recline input { flex: 1; }
 	}
 
 	.chair-tools button.active { color: white; background: #557373; border-color: #557373; }
-	.play-tools .power { display: flex; align-items: center; gap: 5px; }
+	.power { display: flex; align-items: center; gap: 5px; }
 	.play-tools .power.active { color: white; background: #076b70; border-color: #076b70; }
 
 	@media (max-width: 660px)
 	{
 		.play-tools.studio { bottom: 82px; }
-		.chair-tools.studio { bottom: 90px; }
 		.play-tools button, .chair-tools button, a.studio-link { padding: 5px 7px; font-size: 12px; }
 	}
 
@@ -457,7 +559,7 @@
 		cursor: pointer;
 	}
 
-	.toolbar button.active, .angles button.active, .chair-tools button.active
+	.toolbar button.active, .angles button.active
 	{
 		background: #8a6a4a;
 		border-color: #8a6a4a;

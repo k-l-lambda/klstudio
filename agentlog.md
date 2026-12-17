@@ -1,3 +1,9 @@
+## 2026-12-17 baby-room: proximity HUD, assisted swing and independent hanging toys
+
+- Saved the adjustable chair revision as `d10c934`. Project the stand into the viewport for the contextual chair HUD, with a short grace period to enter the controls. Touch reveals it and tapping away hides it. Both the right motor housing and the KUB drum have direct, occlusion-tested power keys with hover feedback.
+- `rockerMotion.ts` replaces prescribed seat angles with a damped pendulum and bounded torque assisting the direction of motion. From rest, peak angles in seconds 1/3/7/18 were 2.73°/7.65°/9.63°/9.94°. Cutting power preserves velocity. Two separately draggable, length-constrained pendulums follow the moving arch anchors in the stand frame, with different lengths and damping. The simulation runs at fixed 120 Hz and stops requesting frames after settling.
+- `tests/rockerMotion.ts`, `tests/roomPhysics.ts`, changed-file lint, targeted TypeScript and isolated build passed. Chrome checks covered HUD visibility and touch fallback, model switch clicks, pulling each toy without moving the seat, folding, shutdown and idle rendering. The period regression compares vertical crossings rather than a single frame where the two swings can coincide.
+
 ## 2026-12-17 baby-room: separate reclining shell, fitted leather and base details
 
 - Saved the first rocking chair as `db69977`. The three further images guide the front, the exposed back of the seat only (different mounting in that photo), and the flattened crossbars. `models/rockerShell.ts` models a dished white shell with a thin grey cover returning over its U-shaped edge, rear seams, two strap levels and clips. The rigid pan has its own cover; the white insert and shoulder straps bend from their original vertices through the hip fold. Central buckle, pan and arm mounting stay fixed when reclining.

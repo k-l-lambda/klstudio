@@ -411,6 +411,7 @@ export class KubDrum extends THREE.Group {
 	readonly runningGear: ReturnType<typeof makeWheels>;
 	private phase: {value: number};
 	private started = 0;
+	private hovered = false;
 	powered = false;
 
 	constructor () {
@@ -436,7 +437,15 @@ export class KubDrum extends THREE.Group {
 		this.powered = on;
 		this.started = performance.now();
 		this.phase.value = on ? 0 : -1;
-		(this.powerKey.material as THREE.MeshPhysicalMaterial).emissive.setHex(on ? 0x007b63 : 0);
+		this.highlight(this.hovered);
+	}
+
+	highlight (hover: boolean): void {
+		this.hovered = hover;
+		const material = this.powerKey.material as THREE.MeshPhysicalMaterial;
+		material.emissive.setHex(this.powered ? 0x007b63 : 0);
+		if (hover)
+			material.emissive.addScalar(0.085);
 	}
 
 	illuminate (now: number): void {

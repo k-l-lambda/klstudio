@@ -185,8 +185,8 @@ const flexLiner = (soft: THREE.Group, back: THREE.Group) => {
 	};
 };
 
-// The toy bar folds on its own pair of lower pins. The hangers hang under
-// gravity rather than rotating upside down with the bar.
+// The toy bar folds on its own pair of lower pins. Each hanging toy has
+// its own local origin at its loop on the bar.
 export const makeSeat = (seat: THREE.Group, f: Finishes) => {
 	pan(seat, f);
 	seatHardware(seat, f);
@@ -216,7 +216,6 @@ export const makeSeat = (seat: THREE.Group, f: Finishes) => {
 		const toy = group(bar, "mobile", x, 291 * h, 167 * h);
 		box(toy, f.arch, [0, -22, 0], [13, 39, 8], 3);
 		rod(toy, f.porcelain, [0, -32, 0], [0, -77, 0], 2.8);
-		toy.rotation.y = s * -0.36;
 		if (s < 0) {
 			oval(toy, lemon, [0, -102, -3], [38, 38, 29]);
 			oval(toy, aqua, [0, -101, 6], [38, 38, 27]);

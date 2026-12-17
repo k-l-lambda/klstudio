@@ -108,3 +108,16 @@ export const createBody = (world: RAPIER.World, sofa: boolean, start: THREE.Vect
 		world.createCollider(surface(desc, finish), body);
 	return body;
 };
+
+// One 80 g shoe, centred on its own sole. The rubber grips the floor while
+// the fleece absorbs hits. Neither body has a constraint to the other.
+export const createSlipperBody = (world: RAPIER.World, start: THREE.Vector3, orientation: THREE.Quaternion) => {
+	const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+		.setTranslation(start.x, start.y, start.z).setRotation(orientation)
+		.setAngularDamping(2.1).setLinearDamping(0.85).setCcdEnabled(true).setSleeping(true));
+	const sole = {bounce: 0.08, friction: 0.9};
+	world.createCollider(surface(C.roundCuboid(0.032, 0.002, 0.071, 0.006).setTranslation(0, 0.008, 0).setMass(0.048), sole), body);
+	world.createCollider(surface(C.roundCuboid(0.02, 0.005, 0.025, 0.016).setTranslation(0, 0.035, 0.032).setMass(0.022), foam), body);
+	world.createCollider(surface(C.roundCuboid(0.024, 0.002, 0.025, 0.008).setTranslation(0, 0.021, -0.04).setMass(0.01), foam), body);
+	return body;
+};

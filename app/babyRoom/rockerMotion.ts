@@ -99,6 +99,16 @@ export class HangingToy {
 		this.bob.copy(this.anchor).addScaledVector(this.direction, this.length);
 	}
 
+	snapshot () {
+		return {direction: this.direction.toArray(), displacement: this.bob.clone().sub(this.previous).toArray()};
+	}
+
+	restore (direction: number[], displacement: number[]): void {
+		this.direction.fromArray(direction).normalize();
+		this.bob.copy(this.anchor).addScaledVector(this.direction, this.length);
+		this.previous.copy(this.bob).sub(this.delta.fromArray(displacement));
+	}
+
 	pull (towards: THREE.Vector3): void {
 		this.bob.copy(towards);
 		this.constrain();

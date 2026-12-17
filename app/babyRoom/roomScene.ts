@@ -5,7 +5,9 @@ import * as THREE from "three";
 import {OrbitControls} from "three/examples/jsm/controls/OrbitControls";
 import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader";
 import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment";
+import type {RoomState} from "./roomState";
 import type {RoomPhysics} from "./roomPhysics";
+import {DrumOcclusion} from "./drumOcclusion";
 import {BACK} from "./chairDimensions";
 import type {RockingChair} from "./models/rockingChair";
 import type {KubDrum} from "./models/kubDrum";
@@ -18,12 +20,14 @@ export const ROOM = {width: 4, depth: 3.5, height: 2.7};
 export interface CameraPreset {
 	name: string;
 	label: string;
+	model?: string;
 	position: [number, number, number];
 	target: [number, number, number];
 }
 
 
 export const CHAIR_POSITION: [number, number, number] = [0.67, 0, -0.86];
+export const SLIPPER_POSITION: [number, number, number] = [-0.78, 0, -0.55];
 export const DRUM_POSITION: [number, number, number] = [-0.48, 0, -1.23];
 
 export const CAMERA_PRESETS: CameraPreset[] = [
@@ -32,9 +36,10 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
 	{name: "play", label: "互动", position: [-0.69, 1.14, 0.26], target: [-0.82, 0.15, -1.02]},
 	// Model presets are relative to the current object origin, not its startup position.
-	{name: "sofa", label: "沙发", position: [0.86, 0.68, 0.52], target: [0, 0.245, 0]},
-	{name: "rocking-chair", label: "摇椅", position: [0.91, 0.89, 1.54], target: [0, 0.383, -0.02]},
-	{name: "kub-drum", label: "乐手鼓", position: [0.26, 0.293, 0.46], target: [-0.011, 0.077, 0.006]},
+	{name: "sofa", model: "tiger-sofa", label: "沙发", position: [0.86, 0.68, 0.52], target: [0, 0.245, 0]},
+	{name: "rocking-chair", model: "rocking-chair", label: "摇椅", position: [0.91, 0.89, 1.54], target: [0, 0.383, -0.02]},
+	{name: "cock-slipper", model: "cock-slipper", label: "小鸡拖鞋", position: [0.316, 0.152, 0.161], target: [0, 0.032, 0]},
+	{name: "kub-drum", model: "kub-drum", label: "乐手鼓", position: [0.26, 0.293, 0.46], target: [-0.011, 0.077, 0.006]},
 ];
 
 
@@ -78,6 +83,7 @@ export class RoomScene {
 	readonly shell = new THREE.Group();
 	readonly models = new THREE.Group();
 
+	private readonly drumAO = new DrumOcclusion();
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
@@ -87,6 +93,7 @@ export class RoomScene {
 	private followDrum = false;
 	private readonly lastDrumPosition = new THREE.Vector3();
 	private renderPending = false;
+	private studioWarmup = 0;
 	private disposed = false;
 	private loader = new GLTFLoader();
 
@@ -159,7 +166,9 @@ export class RoomScene {
 		const accentMat = new THREE.MeshStandardMaterial({color: 0xcfe3ea, roughness: 0.95});
 		const trimMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.6});
 
+		this.drumAO.apply(floorMat);
 		const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
+		floor.onBeforeRender = () => this.drumAO.update(this.drum);
 		floor.name = "floor";
 		floor.rotation.x = -Math.PI / 2;
 		floor.receiveShadow = true;
@@ -267,6 +276,9 @@ export class RoomScene {
 		if (object.name === "kub-drum")
 			this.drum = object as KubDrum;
 		this.models.add(object);
+		// With ANGLE the otherwise static studio can miss a mirrored crest
+		// or patch during initial GPU uploads. Four frames gave stable draws.
+		this.studioWarmup = object.name === "cock-slipper" ? 3 : 0;
 		this.requestRender();
 		return object;
 	}
@@ -301,19 +313,38 @@ export class RoomScene {
 
 
 	// Load WASM only for the furnished room; studio reference shots stay static.
-	async enablePhysics (): Promise<void> {
+	async enablePhysics (saved: RoomState | null = null): Promise<void> {
+		// Position the visible models before the first paint (also if WASM is
+		// unavailable). Keep reset transforms separate from the loaded poses.
+		const defaults = new Map<THREE.Object3D, {start: THREE.Vector3, orientation: THREE.Quaternion}>();
+		if (saved) {
+			for (const object of this.models.children) {
+				const pose = saved.bodies[object.name];
+				if (pose && object !== this.chair) {
+					defaults.set(object, {start: object.position.clone(), orientation: object.quaternion.clone()});
+					object.position.fromArray(pose.position);
+					object.quaternion.fromArray(pose.rotation).normalize();
+				}
+			}
+		}
 		const {RoomPhysics, initPhysics} = await import("./roomPhysics");
 		await initPhysics();
 		if (!this.disposed && !this.physics) {
-			this.physics = new RoomPhysics(this, ROOM);
+			this.physics = new RoomPhysics(this, ROOM, defaults, saved);
+			this.requestRender();
 			if (this.drum?.powered)
 				this.physics.power(true);
 		}
 	}
 
 
-	setDrumPower (on: boolean): void {
-		this.drum?.setPower(on);
+	snapshot (): RoomState | null {
+		return this.physics?.snapshot() ?? null;
+	}
+
+
+	setDrumPower (on: boolean, phase = 0): void {
+		this.drum?.setPower(on, phase);
 		this.physics?.power(on);
 		this.requestRender();
 	}
@@ -416,14 +447,27 @@ export class RoomScene {
 			return;
 		const drum = name === "kub-drum", chair = name === "rocking-chair";
 		this.followDrum = drum && this.shell.visible;
-		this.camera.fov = chair ? 39 : drum ? 33 : 50;
+		this.camera.fov = chair ? 39 : drum ? 33 : name === "cock-slipper" ? 40 : 50;
 		this.camera.updateProjectionMatrix();
 		this.camera.position.set(...p.position);
 		this.controls.target.set(...p.target);
-		if (name === "sofa" || drum || chair) {
+		if (p.model) {
 			if (this.shell.visible) {
-				const model = this.models.getObjectByName(name === "sofa" ? "tiger-sofa" : name);
-				if (model) {
+				const model = this.models.getObjectByName(p.model);
+				if (name === "cock-slipper") {
+					// Frame both soles even after they have been thrown apart.
+					const left = this.models.getObjectByName("left-slipper");
+					const right = this.models.getObjectByName("right-slipper");
+					if (left && right) {
+						const offset = this.camera.position.sub(this.controls.target);
+						const gap = left.position.distanceTo(right.position);
+						const radius = 0.084 + gap / 2;
+						const distance = radius / Math.sin(THREE.MathUtils.degToRad(this.camera.fov / 2));
+						this.controls.target.addScaledVector(left.position, 0.5).addScaledVector(right.position, 0.5);
+						offset.setLength(Math.max(offset.length(), distance)).add(this.controls.target);
+					}
+				}
+				else if (model) {
 					// Presets can run before the first render updates matrixWorld.
 					const shift = new THREE.Vector3(0, p.target[1], 0).applyQuaternion(model.quaternion).add(model.position);
 					shift.y -= p.target[1];
@@ -431,13 +475,13 @@ export class RoomScene {
 					this.controls.target.add(shift);
 				}
 			}
-			else if (!drum && !chair)
+			else if (name === "sofa")
 				this.camera.position.set(0.46, 0.68, 0.93);
 		}
-		if (name === "sofa" || drum || chair || name === "play") {
+		if (p.model || name === "play") {
 			// Leave room for the models on a portrait screen.
 			const target = this.controls.target;
-			const minAspect = name === "play" ? 0.98 : drum ? 0.81 : 0.76;
+			const minAspect = name === "play" || name === "cock-slipper" ? 0.98 : drum ? 0.81 : 0.76;
 			this.camera.position.sub(target).multiplyScalar(Math.max(1, minAspect / this.camera.aspect)).add(target);
 		}
 		this.controls.update();
@@ -484,7 +528,10 @@ export class RoomScene {
 		this.renderer.toneMappingExposure = on ? 0.85 : 1.0;
 		this.scene.background = new THREE.Color(on ? 0xf4f2ef : 0xf3eee7);
 		if (on && !this.studioFloor) {
-			this.studioFloor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), new THREE.ShadowMaterial({opacity: 0.22}));
+			const receiver = new THREE.ShadowMaterial({opacity: 0.22});
+			this.drumAO.apply(receiver, true);
+			this.studioFloor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), receiver);
+			this.studioFloor.onBeforeRender = () => this.drumAO.update(this.drum);
 			this.studioFloor.rotation.x = -Math.PI / 2;
 			this.studioFloor.receiveShadow = true;
 			this.scene.add(this.studioFloor);
@@ -527,6 +574,10 @@ export class RoomScene {
 			if (rocking || moving || this.drum?.powered)
 				this.requestRender();
 			this.renderer.render(this.scene, this.camera);
+			if (this.studioWarmup > 0) {
+				this.studioWarmup--;
+				this.requestRender();
+			}
 		});
 	}
 

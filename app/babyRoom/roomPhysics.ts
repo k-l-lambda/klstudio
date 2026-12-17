@@ -1,9 +1,10 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
-import {createBody, createChairBodies, createWorld, STEP} from "./roomBodies";
+import {createBody, createChairBodies, createSlipperBody, createWorld, STEP} from "./roomBodies";
 import {DrumDrive} from "./drumDrive";
 import type {KubDrum} from "./models/kubDrum";
+import type {RoomState} from "./roomState";
 
 
 const UP = new THREE.Vector3(0, 1, 0);
@@ -46,7 +47,8 @@ export class RoomPhysics {
 	private previous = 0;
 	private remainder = 0;
 
-	constructor (private room: RoomScene, size: {width: number, height: number, depth: number}) {
+	constructor (private room: RoomScene, size: {width: number, height: number, depth: number},
+		defaults: Map<THREE.Object3D, {start: THREE.Vector3, orientation: THREE.Quaternion}>, saved: RoomState | null) {
 		this.world = createWorld(size);
 		for (const object of room.models.children) {
 			if (object === room.chair) {
@@ -59,13 +61,24 @@ export class RoomPhysics {
 				continue;
 			}
 			const sofa = object.name === "tiger-sofa";
-			if (!sofa && object.name !== "kub-drum")
+			const slipper = object.name === "left-slipper" || object.name === "right-slipper";
+			if (!sofa && !slipper && object.name !== "kub-drum")
 				continue;
-			const start = object.position.clone(), orientation = object.quaternion.clone();
-			const body = createBody(this.world, sofa, start, orientation);
-			if (!sofa)
+			const {position, quaternion} = object;
+			const body = slipper ? createSlipperBody(this.world, position, quaternion) : createBody(this.world, sofa, position, quaternion);
+			if (object.name === "kub-drum")
 				this.drum = {object: object as KubDrum, body, drive: new DrumDrive(this.world, body)};
-			this.items.push({object, body, start, orientation, shadow: object.getObjectByName("contact-shadow")});
+			const pose = saved?.bodies[object.name];
+			if (pose && !pose.sleeping) {
+				body.setLinvel(new THREE.Vector3().fromArray(pose.linear), true);
+				body.setAngvel(new THREE.Vector3().fromArray(pose.angular), true);
+			}
+			const initial = defaults.get(object) ?? {start: position.clone(), orientation: quaternion.clone()};
+			this.items.push({object, body, ...initial, shadow: object.getObjectByName("contact-shadow")});
+		}
+		if (saved) {
+			this.drum?.drive.restore(saved.drum.drive);
+			this.syncModels();
 		}
 		this.canvas = room.renderer.domElement;
 		// Capture before OrbitControls, but only claim the gesture for a model hit.
@@ -146,6 +159,23 @@ export class RoomPhysics {
 			this.drum?.body.wakeUp();
 	}
 
+	snapshot (): RoomState | null {
+		if (!this.drum || !this.room.chair)
+			return null;
+		const bodies: RoomState["bodies"] = {};
+		for (const {object, body} of this.items) {
+			const v = body.linvel(), w = body.angvel();
+			bodies[object.name] = {
+				position: object.position.toArray(), rotation: object.quaternion.toArray(),
+				linear: [v.x, v.y, v.z], angular: [w.x, w.y, w.z], sleeping: body.isSleeping(),
+			};
+		}
+		const {object, drive} = this.drum;
+		return {bodies, chair: this.room.chair.snapshot(), drum: {
+			powered: object.powered, lightPhase: object.lightPhase, drive: drive.snapshot(),
+		}};
+	}
+
 	private syncWheels (): void {
 		if (!this.drum)
 			return;
@@ -155,7 +185,7 @@ export class RoomPhysics {
 	}
 
 	// Called from the room's single render loop. Stop scheduling frames as
-	// soon as both objects sleep; discard elapsed time after a tab suspension.
+	// soon as all bodies sleep; discard elapsed time after a tab suspension.
 	advance (now: number): boolean {
 		const seat = this.room.chair?.pivot;
 		const angle = this.room.chair?.backAngle;
@@ -181,6 +211,13 @@ export class RoomPhysics {
 			this.world.step();
 			this.remainder -= STEP;
 		}
+		this.syncModels();
+		const active = swing || !!this.grab || this.items.some(i => !i.body.isSleeping());
+		this.previous = active ? now : 0;
+		return active;
+	}
+
+	private syncModels (): void {
 		for (const {object, body, shadow} of this.items) {
 			object.position.copy(body.translation());
 			object.quaternion.copy(body.rotation());
@@ -196,9 +233,6 @@ export class RoomPhysics {
 			}
 		}
 		this.syncWheels();
-		const active = swing || !!this.grab || this.items.some(i => !i.body.isSleeping());
-		this.previous = active ? now : 0;
-		return active;
 	}
 
 	reset (): void {

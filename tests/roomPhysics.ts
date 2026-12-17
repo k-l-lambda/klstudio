@@ -1,7 +1,7 @@
 import {strict as assert} from "assert";
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
-import {createBody, createChairBodies, createWorld, STEP} from "../app/babyRoom/roomBodies";
+import {createBody, createChairBodies, createSlipperBody, createWorld, STEP} from "../app/babyRoom/roomBodies";
 import {DrumDrive} from "../app/babyRoom/drumDrive";
 
 
@@ -65,6 +65,9 @@ const checkDrive = (scenario: "dance" | "wall" | "sofa" | "air" | "caster" | "on
 	if (scenario === "dance") {
 		assert(peak > 0.3 && reverse < -0.18 && yaw > 1, "forward, reverse and turn");
 		assert(Math.abs(motor.spin[0] - motor.spin[1]) > 1 && Math.abs(motor.steering) > 0.1);
+		const resumed = new DrumDrive(world, body);
+		resumed.restore(motor.snapshot());
+		assert.deepEqual(resumed.snapshot(), motor.snapshot(), "restore wheel angles and the dance sequence");
 	}
 	if (scenario === "wall" || scenario === "sofa")
 		assert(travel > 0.37 && retreat > 0.2 && yaw > 1.5, `${scenario}: back away and turn after impact`);
@@ -73,6 +76,27 @@ const checkDrive = (scenario: "dance" | "wall" | "sofa" | "air" | "caster" | "on
 	const beforeOff = body.linvel();
 	motor.step(false, false);
 	assert.deepEqual(body.linvel(), beforeOff, "power off must coast, not stop instantly");
+	world.free();
+};
+
+const checkSlippers = () => {
+	const world = createWorld(size);
+	const left = createSlipperBody(world, new THREE.Vector3(-0.044, 0, 0), rotation);
+	const right = createSlipperBody(world, new THREE.Vector3(0.044, 0, 0), rotation);
+	assert.equal(right.numColliders(), 3);
+	assert(Math.abs(right.mass() - 0.08) < 1e-5);
+	assert(right.collider(0).friction() > 0.85);
+	const start = left.translation();
+	right.setLinvel({x: 0.5, y: 1.4, z: 0}, true);
+	for (let i = 0; i < 5 / STEP; ++i)
+		world.step();
+	assert.deepEqual(left.translation(), start, "lifting one shoe must not pull the other");
+	assert(right.translation().x > 0.14 && Math.abs(right.translation().y) < 0.004 && right.isSleeping());
+	left.setLinvel({x: 2.4, y: 0, z: 0}, true);
+	const before = right.translation().x;
+	for (let i = 0; i < 1 / STEP; ++i)
+		world.step();
+	assert(right.translation().x > before + 0.005, "a direct collision must move the second shoe");
 	world.free();
 };
 
@@ -108,6 +132,7 @@ const checkChair = () => {
 
 const main = async () => {
 	await RAPIER.init();
+	checkSlippers();
 	checkChair();
 	for (const scenario of ["dance", "wall", "sofa", "air", "caster", "one-wheel", "held"] as const)
 		checkDrive(scenario);

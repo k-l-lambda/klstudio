@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {batch, box, finishes, Finishes, group, loft, mesh, oval, rad, rod, surface, tube, XYZ} from "./rockerParts";
 import {HangingToy, SeatPendulum} from "../rockerMotion";
+import type {ChairState} from "../roomState";
 import {makeSeat} from "./rockerSeat";
 import {BACK, BACK_RAIL, SWING_AXIS} from "../chairDimensions";
 
@@ -343,6 +344,30 @@ export class RockingChair extends THREE.Group {
 		this.pivot.rotation.x = this.swing.angle;
 		this.mobile.bar.rotation.x = this.targetFold;
 		this.movingToys = this.updateToys(0);
+	}
+
+	snapshot (): ChairState {
+		const {angle, speed, powered, held, active} = this.swing;
+		return {
+			angle, speed, powered, free: held || active,
+			recline: Math.round(90 - THREE.MathUtils.radToDeg(this.backAngle)),
+			bar: this.mobile.bar.rotation.x, attached: this.mobile.bar.visible, folded: !!this.targetFold,
+			toys: this.toys.map(t => t.snapshot()),
+		};
+	}
+
+	restore (state: ChairState): void {
+		this.setRecline(state.recline);
+		this.pose(THREE.MathUtils.radToDeg(state.angle), state.folded, state.attached);
+		this.swing.speed = state.speed;
+		if (state.powered || state.free)
+			this.setRunning(state.powered);
+		this.mobile.bar.rotation.x = state.bar;
+		this.updateToys(0);
+		state.toys.forEach(({direction, displacement}, i) => {
+			this.toys[i].restore(direction, displacement);
+			this.orientToy(i);
+		});
 	}
 
 	toyIndex (object: THREE.Object3D): number {

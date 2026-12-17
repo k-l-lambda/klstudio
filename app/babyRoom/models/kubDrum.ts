@@ -179,34 +179,6 @@ const makeSpeaker = (body: THREE.Group, paint: Paints) => {
 
 const footX = 63, footZ = 58, splay = 0.36;
 
-// Soft grounding under the two soles and the flat bottom, independent of sun direction.
-const makeContact = (body: THREE.Group) => {
-	const canvas = document.createElement("canvas");
-	canvas.width = canvas.height = 512;
-	const ctx = canvas.getContext("2d")!;
-	ctx.setTransform(1.6, 0, 0, 1.6, 256, 256);
-	for (const s of [-1, 0, 1]) {
-		ctx.save();
-		if (s) {
-			ctx.translate(s * footX, footZ);
-			ctx.rotate(-s * splay);
-			ctx.scale(1, 1.21);
-		}
-		const r = s ? 30 : 54;
-		const fade = ctx.createRadialGradient(0, 0, r - 2, 0, 0, r + 32);
-		fade.addColorStop(0, "rgba(255,255,255,0.8)");
-		fade.addColorStop(0.24, "rgba(255,255,255,0.32)");
-		fade.addColorStop(1, "rgba(255,255,255,0)");
-		ctx.fillStyle = fade;
-		ctx.fillRect(-90, -90, 180, 180);
-		ctx.restore();
-	}
-	const shadow = new THREE.MeshBasicMaterial({
-		map: new THREE.CanvasTexture(canvas), color: 0x211515, opacity: 0.75, transparent: true, depthWrite: false, toneMapped: false,
-	});
-	part(body, "contact-shadow", new THREE.PlaneGeometry(320, 320).rotateX(-Math.PI / 2), shadow, 0, 0.3).renderOrder = 1;
-};
-
 const makeFeet = (body: THREE.Group, paint: Paints) => {
 	const sole = turn([[0, 0], [29, 0], [31.5, 0.5], [33, 2], [33, 6.7], [32, 8.4], [30, 9], [0, 9]], 64);
 	const shoe = turn([[0, 8], [31, 8], [31.2, 10], [30.3, 15], [28, 20], [24, 24.5], [19, 28], [13, 30], [7, 31], [0, 31.3]], 64);
@@ -339,7 +311,7 @@ const shadeContacts = (body: THREE.Group) => {
 			p.fromBufferAttribute(position, i).applyMatrix4(mesh.matrixWorld).multiplyScalar(1000);
 			const {x, y, z} = p;
 			const r = Math.hypot(x, z), height = (y - centreY) * Math.cos(tilt) + z * Math.sin(tilt);
-			let shade = 1 - 0.36 * falloff(y, 16);
+			let shade = 1;
 			if (mesh.name === "body")
 				shade *= 1 - 0.4 * falloff(collarBottom - height, 7);
 			if (mesh.name === "toe" || mesh.name === "sole" || mesh.name === "sleeve")
@@ -430,13 +402,16 @@ export class KubDrum extends THREE.Group {
 		makeSpeaker(body, paint);
 		this.runningGear = makeWheels(chassis, paint);
 		shadeContacts(chassis);
-		makeContact(chassis);
 	}
 
-	setPower (on: boolean): void {
+	get lightPhase (): number {
+		return this.phase.value % (4 * Math.PI);
+	}
+
+	setPower (on: boolean, phase = 0): void {
 		this.powered = on;
-		this.started = performance.now();
-		this.phase.value = on ? 0 : -1;
+		this.started = performance.now() - phase * 1500 / Math.PI;
+		this.phase.value = on ? phase : -1;
 		this.highlight(this.hovered);
 	}
 

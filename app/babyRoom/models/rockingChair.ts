@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import {batch, box, finishes, Finishes, group, loft, mesh, oval, rad, rod, surface, tube, XYZ} from "./rockerParts";
+import {HangingToy, SeatPendulum} from "../rockerMotion";
 import {makeSeat} from "./rockerSeat";
 import {BACK, BACK_RAIL, SWING_AXIS} from "../chairDimensions";
 
@@ -35,15 +36,7 @@ const label = (parent: THREE.Group, pos: XYZ, size: [number, number], panel: boo
 			ctx.fill();
 			ctx.stroke();
 			ctx.fillStyle = "#525662";
-			if (i === 4) {
-				ctx.beginPath();
-				ctx.arc(x, y, 15, -0.95, 4.09);
-				ctx.moveTo(x, y - 19);
-				ctx.lineTo(x, y);
-				ctx.stroke();
-			}
-			else
-				ctx.fillText(["♫", "−", "+", "◷", "", "↔"][i], x, y);
+			ctx.fillText(["♫", "−", "+", "◷", "", "↔"][i], x, y);
 		}
 	}
 	else {
@@ -143,6 +136,31 @@ const makeBase = (stand: THREE.Group, f: Finishes) => {
 	box(stand, f.button, [0, 46, 309], [17, 3, 2], 1);
 };
 
+// A separate face on the motor housing keeps the switch pickable and lets
+// its indicator light up without brightening the surrounding printed panel.
+const powerButton = (stand: THREE.Group) => {
+	const canvas = document.createElement("canvas");
+	canvas.width = canvas.height = 128;
+	const ctx = canvas.getContext("2d")!;
+	ctx.fillStyle = "#d7dce0";
+	ctx.fillRect(0, 0, 128, 128);
+	ctx.lineWidth = 8;
+	ctx.lineCap = "round";
+	ctx.strokeStyle = "#4e5962";
+	ctx.beginPath();
+	ctx.arc(64, 67, 33, -1.03, Math.PI + 1.03);
+	ctx.moveTo(64, 25);
+	ctx.lineTo(64, 66);
+	ctx.stroke();
+	const material = surface("#ffffff");
+	material.map = new THREE.CanvasTexture(canvas);
+	material.map.encoding = THREE.sRGBEncoding;
+	const button = mesh(stand, material, new THREE.CircleGeometry(9.1, 32), [standX + 62.6, 866, -11]);
+	button.rotation.y = Math.PI / 2;
+	button.name = "chair-power";
+	return button;
+};
+
 const makePylons = (stand: THREE.Group, f: Finishes) => {
 	for (const side of [-1, 1]) {
 		const pylon = group(stand, "upright", side * standX, 0, 0);
@@ -226,13 +244,17 @@ export class RockingChair extends THREE.Group {
 	declare name: string;
 	readonly pivot: THREE.Group;
 	private readonly mobile: ReturnType<typeof makeSeat>;
-	private time = 0;
-	private velocity = 0;
+	readonly powerKey: THREE.Mesh;
+	private readonly swing = new SeatPendulum();
+	private hovered = false;
+	private readonly toys = [new HangingToy(0.102, 1.45), new HangingToy(0.113, 1.22)];
+	private readonly axis = new THREE.Vector3(1, 0, 0);
+	private readonly down = new THREE.Vector3(0, -1, 0);
+	private readonly rotation = new THREE.Quaternion();
+	private movingToys = false;
+	private remainder = 0;
 	private lastFrame = 0;
 	private targetFold = 0;
-	private running = false;
-	private settling = false;
-	private held = false;
 	private lastDrag = 0;
 
 	constructor () {
@@ -252,7 +274,9 @@ export class RockingChair extends THREE.Group {
 		makeHangers(seat, f);
 		this.mobile = makeSeat(seat, f);
 		batch(stand);
+		this.powerKey = powerButton(stand);
 		this.mobile.hangers.forEach(toy => batch(toy));
+		this.pose();
 	}
 
 	get backAngle (): number {
@@ -264,9 +288,16 @@ export class RockingChair extends THREE.Group {
 	}
 
 	setRunning (on: boolean): void {
-		this.running = on;
-		this.settling = !on;
-		this.time = 0;
+		this.swing.power(on);
+		this.highlight(this.hovered);
+	}
+
+	highlight (hover: boolean): void {
+		this.hovered = hover;
+		const material = this.powerKey.material as THREE.MeshStandardMaterial;
+		material.emissive.setHex(this.swing.powered ? 0x006b57 : 0);
+		if (hover)
+			material.emissive.addScalar(0.22);
 	}
 
 	// Project the tangent to the pendulum arc at the picked point. Its screen
@@ -280,25 +311,22 @@ export class RockingChair extends THREE.Group {
 	}
 
 	grab (): void {
-		this.held = true;
+		this.swing.held = true;
 		this.lastDrag = performance.now();
-		this.velocity = 0;
+		this.swing.speed = 0;
 	}
 
 	drag (angle: number): void {
 		const now = performance.now();
-		const next = THREE.MathUtils.clamp(angle, -rad(14), rad(14));
-		const speed = (next - this.pivot.rotation.x) * 1000 / Math.max(8, now - this.lastDrag);
-		this.velocity = THREE.MathUtils.clamp(speed, -0.85, 0.85);
-		this.pivot.rotation.x = next;
+		this.swing.drag(angle, (now - this.lastDrag) / 1000);
+		this.pivot.rotation.x = this.swing.angle;
 		this.lastDrag = now;
 	}
 
 	release (): void {
 		if (performance.now() - this.lastDrag > 80)
-			this.velocity = 0;
-		this.held = false;
-		this.settling = !this.running;
+			this.swing.speed = 0;
+		this.swing.release();
 	}
 
 	fold (down: boolean): void {
@@ -307,46 +335,70 @@ export class RockingChair extends THREE.Group {
 	}
 
 	pose (angle = 0, folded = false, attached = true): void {
-		this.running = this.held = this.settling = false;
-		this.velocity = this.time = this.lastFrame = 0;
+		this.swing.pose(rad(angle));
+		this.highlight(this.hovered);
+		this.remainder = this.lastFrame = 0;
 		this.fold(folded);
 		this.mobile.bar.visible = attached;
-		this.pivot.rotation.x = rad(angle);
+		this.pivot.rotation.x = this.swing.angle;
 		this.mobile.bar.rotation.x = this.targetFold;
-		this.hang();
+		this.movingToys = this.updateToys(0);
 	}
 
-	private hang (): void {
-		for (const toy of this.mobile.hangers) {
-			toy.rotation.x = -this.mobile.bar.rotation.x - this.pivot.rotation.x;
-			// When stowed against the guard the short straps lie against the fabric.
-			toy.rotation.x += 0.28 * Math.max(0, (this.mobile.bar.rotation.x - 0.97) / 0.24);
+	toyIndex (object: THREE.Object3D): number {
+		return this.mobile.hangers.findIndex(toy => toy.getObjectById(object.id));
+	}
+
+	toyCentre (index: number): THREE.Vector3 {
+		const toy = this.toys[index];
+		return this.pivot.parent.localToWorld(toy.anchor.clone().addScaledVector(toy.direction, toy.length));
+	}
+
+	holdToy (index: number, held: boolean): void {
+		this.toys[index].held = held;
+	}
+
+	pullToy (index: number, local: THREE.Vector3): void {
+		this.toys[index].pull(local);
+		this.orientToy(index);
+	}
+
+	private orientToy (index: number): void {
+		const toy = this.mobile.hangers[index];
+		// Undo the two parent rotations, then tilt the strap in the stand frame.
+		toy.quaternion.setFromAxisAngle(this.axis, -this.mobile.bar.rotation.x - this.swing.angle);
+		toy.quaternion.multiply(this.rotation.setFromUnitVectors(this.down, this.toys[index].direction));
+		toy.rotateY(index === 0 ? 0.36 : -0.36);
+	}
+
+	private updateToys (dt: number): boolean {
+		const {bar, hangers} = this.mobile;
+		let active = false;
+		for (const [i, toy] of this.toys.entries()) {
+			toy.anchor.copy(hangers[i].position).applyAxisAngle(this.axis, bar.rotation.x)
+				.add(bar.position).multiplyScalar(0.001).sub(this.pivot.position)
+				.applyAxisAngle(this.axis, this.swing.angle).add(this.pivot.position);
+			if (!dt || !bar.visible)
+				toy.reset();
+			else if (toy.step(dt))
+				active = true;
+			this.orientToy(i);
 		}
+		return active;
 	}
 
 	advance (now: number): boolean {
-		const elapsed = this.lastFrame ? Math.min((now - this.lastFrame) / 1000, 0.25) : 1 / 60;
+		const dt = 1 / 120;
+		this.remainder += this.lastFrame ? Math.min((now - this.lastFrame) / 1000, 0.25) : dt;
 		const bar = this.mobile.bar.rotation;
-		bar.x += THREE.MathUtils.clamp(this.targetFold - bar.x, -1.65 * elapsed, 1.65 * elapsed);
-		const swing = this.pivot.rotation;
-		if (!this.held && (this.running || this.settling)) {
-			// Substep the damped drive so its period is independent of the display
-			// refresh rate. Do not integrate a long pause after a background tab.
-			const steps = Math.max(1, Math.ceil(elapsed * 120)), dt = elapsed / steps;
-			const damping = this.running ? 5.8 : 2.7;
-			for (let i = 0; i < steps; i++) {
-				this.time += dt;
-				const target = this.running ? rad(10) * Math.sin(this.time * 3.1) : 0;
-				this.velocity += ((target - swing.x) * 31 - this.velocity * damping) * dt;
-				swing.x = THREE.MathUtils.clamp(swing.x + this.velocity * dt, -rad(14), rad(14));
-			}
-			if (!this.running && Math.abs(swing.x) + Math.abs(this.velocity) < 0.001) {
-				swing.x = this.velocity = 0;
-				this.settling = false;
-			}
+		while (this.remainder >= dt) {
+			this.remainder -= dt;
+			bar.x += THREE.MathUtils.clamp(this.targetFold - bar.x, -1.65 * dt, 1.65 * dt);
+			this.swing.step(dt);
+			this.pivot.rotation.x = this.swing.angle;
+			this.movingToys = this.updateToys(dt);
 		}
-		this.hang();
-		const active = (!this.held && (this.running || this.settling)) || bar.x !== this.targetFold;
+		const active = this.swing.active || this.movingToys || bar.x !== this.targetFold;
 		this.lastFrame = active ? now : 0;
 		return active;
 	}

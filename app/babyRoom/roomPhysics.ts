@@ -2,7 +2,6 @@ import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
 import {createBody, createChairBodies, createDeskBody, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP} from "./roomBodies";
-import {deskHeight} from "./deskDimensions";
 import {PANELS} from "./matDimensions";
 import {DrumDrive} from "./drumDrive";
 import type {KubDrum} from "./models/kubDrum";
@@ -19,7 +18,6 @@ interface Item {
 	body: RAPIER.RigidBody;
 	start: THREE.Vector3;
 	orientation: THREE.Quaternion;
-	shadow?: THREE.Object3D;
 }
 
 interface Grab {
@@ -35,7 +33,6 @@ export class RoomPhysics {
 	private readonly items: Item[] = [];
 	private readonly canvas: HTMLCanvasElement;
 	private readonly ray = new THREE.Raycaster();
-	private readonly flatShadow = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 	private readonly point = new THREE.Vector3();
 	private readonly velocity = new THREE.Vector3();
 	private readonly impulse = new THREE.Vector3();
@@ -72,7 +69,7 @@ export class RoomPhysics {
 				panels[index] = body;
 			}
 			else if (object === room.desk) {
-				this.desk = createDeskBody(this.world, position, quaternion, deskHeight(room.desk.snapshot()));
+				this.desk = createDeskBody(this.world, position, quaternion, room.desk.height);
 				body = this.desk.body;
 			}
 			else if (object.name === "left-slipper" || object.name === "right-slipper")
@@ -89,7 +86,7 @@ export class RoomPhysics {
 				body.setAngvel(new THREE.Vector3().fromArray(pose.angular), true);
 			}
 			const initial = defaults.get(object) ?? {start: position.clone(), orientation: quaternion.clone()};
-			this.items.push({object, body, ...initial, shadow: object.getObjectByName("contact-shadow")});
+			this.items.push({object, body, ...initial});
 		}
 		linkPanels(this.world, panels);
 		if (saved) {
@@ -115,7 +112,7 @@ export class RoomPhysics {
 			return;
 		this.cast(e);
 		const hit = this.ray.intersectObjects(this.items.map(i => i.object), true)
-			.find(h => h.object.visible && h.object.name !== "contact-shadow");
+			.find(h => h.object.visible);
 		if (!hit)
 			return;
 		let root = hit.object;
@@ -277,33 +274,18 @@ export class RoomPhysics {
 	}
 
 	private syncModels (): void {
-		for (const {object, body, shadow} of this.items) {
+		for (const {object, body} of this.items) {
 			object.position.copy(body.translation());
 			object.quaternion.copy(body.rotation());
-			// The baked footprint must not tilt with a tumbling toy or float in air.
-			if (shadow) {
-				shadow.visible = Math.abs(object.position.y) < 0.004 && this.point.copy(UP).applyQuaternion(object.quaternion).y > 0.999;
-				if (shadow.visible) {
-					// Compensate for the solver's millimetre-scale resting penetration.
-					shadow.position.y = (0.0003 - object.position.y) / shadow.parent.scale.y;
-					this.point.copy(UP).applyQuaternion(shadow.quaternion.copy(object.quaternion).invert());
-					shadow.quaternion.setFromUnitVectors(UP, this.point).multiply(this.flatShadow);
-				}
-			}
 		}
 		this.syncWheels();
 	}
 
 	reset (): void {
 		this.release();
-		for (const {object, body, start, orientation, shadow} of this.items) {
+		for (const {object, body, start, orientation} of this.items) {
 			object.position.copy(start);
 			object.quaternion.copy(orientation);
-			if (shadow) {
-				shadow.visible = true;
-				shadow.position.y = 0.0003 / shadow.parent.scale.y;
-				shadow.quaternion.copy(this.flatShadow);
-			}
 			body.setTranslation(start, false);
 			body.setRotation(orientation, false);
 			body.setLinvel(ZERO, false);

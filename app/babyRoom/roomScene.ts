@@ -10,7 +10,7 @@ import type {RoomPhysics} from "./roomPhysics";
 import {RoomOcclusion} from "./roomOcclusion";
 import {BACK} from "./chairDimensions";
 import {MAT, PANELS} from "./matDimensions";
-import {DEFAULT_DESK, deskHeight, DeskSetting} from "./deskDimensions";
+import {DEFAULT_DESK, DeskSetting} from "./deskDimensions";
 import type {PeanutDesk} from "./models/peanutDesk";
 import type {RockingChair} from "./models/rockingChair";
 import type {KubDrum} from "./models/kubDrum";
@@ -90,7 +90,7 @@ export class RoomScene {
 	readonly shell = new THREE.Group();
 	readonly models = new THREE.Group();
 
-	private readonly ao = new RoomOcclusion();
+	private readonly ao = new RoomOcclusion(ROOM);
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
@@ -135,6 +135,8 @@ export class RoomScene {
 
 		this.buildLights();
 		this.buildShell();
+		this.ao.add(this.shell);
+		this.scene.onBeforeRender = () => this.ao.update(!this.shell.visible, this.desk?.height ?? 0);
 		// the environment map is for reflections on models; the shell is lit by the lights
 		this.shell.traverse(o => {
 			const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
@@ -174,9 +176,7 @@ export class RoomScene {
 		const accentMat = new THREE.MeshStandardMaterial({color: 0xcfe3ea, roughness: 0.95});
 		const trimMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.6});
 
-		this.ao.apply(floorMat, "floor");
 		const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
-		this.scene.onBeforeRender = () => this.ao.update(this.drum, this.models, this.desk);
 		floor.name = "floor";
 		floor.rotation.x = -Math.PI / 2;
 		floor.receiveShadow = true;
@@ -273,21 +273,15 @@ export class RoomScene {
 		object.scale.setScalar(scale);
 		if (shadows) {
 			object.traverse(o => {
-				if ((o as THREE.Mesh).isMesh && o.name !== "contact-shadow" && o.name !== "legend") {
+				if ((o as THREE.Mesh).isMesh && o.name !== "legend") {
 					o.castShadow = true;
 					o.receiveShadow = true;
 				}
 			});
 		}
-		if (PANELS.includes(object.name)) {
-			const pad = object.getObjectByName("pu-cover") as THREE.Mesh;
-			this.ao.apply(pad.material as THREE.MeshStandardMaterial, "mat");
-		}
-		if (object.name === "peanut-desk") {
+		this.ao.add(object);
+		if (object.name === "peanut-desk")
 			this.desk = object as PeanutDesk;
-			const surface = object.getObjectByName("writing-surface") as THREE.Mesh;
-			this.ao.apply(surface.material as THREE.MeshStandardMaterial, "desk");
-		}
 		if (object.name === "rocking-chair")
 			this.chair = object as RockingChair;
 		if (object.name === "kub-drum")
@@ -319,6 +313,7 @@ export class RoomScene {
 			this.chair = null;
 		if (object === this.drum)
 			this.drum = null;
+		this.ao.remove(object);
 		this.physics?.remove(object);
 		this.models.remove(object);
 		disposeObject(object);
@@ -415,8 +410,6 @@ export class RoomScene {
 			&& !(this.chair && (ray.intersectObject(this.chair.powerKey).length || ray.intersectObject(this.chair.controlPanel).length)))
 			return null;
 		const hit = ray.intersectObjects(this.models.children, true).find(h => {
-			if (h.object.name === "contact-shadow")
-				return false;
 			for (let parent = h.object; parent; parent = parent.parent) {
 				if (!parent.visible)
 					return false;
@@ -474,7 +467,7 @@ export class RoomScene {
 		if (!this.desk)
 			return;
 		this.desk.adjust(setting);
-		this.physics?.adjustDesk(deskHeight(this.desk.snapshot()));
+		this.physics?.adjustDesk(this.desk.height);
 		this.requestRender();
 	}
 
@@ -594,8 +587,8 @@ export class RoomScene {
 		this.scene.background = new THREE.Color(on ? 0xf4f2ef : 0xf3eee7);
 		if (on && !this.studioFloor) {
 			const receiver = new THREE.ShadowMaterial({opacity: 0.22});
-			this.ao.apply(receiver, "studio");
 			this.studioFloor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), receiver);
+			this.ao.add(this.studioFloor);
 			this.studioFloor.rotation.x = -Math.PI / 2;
 			this.studioFloor.receiveShadow = true;
 			this.scene.add(this.studioFloor);

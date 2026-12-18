@@ -211,35 +211,6 @@ const makeHangers = (seat: THREE.Group, f: Finishes) => {
 	}
 };
 
-// Static contact occlusion for the skids and the narrow cross rails.
-const makeShadow = (stand: THREE.Group) => {
-	const canvas = document.createElement("canvas");
-	canvas.width = canvas.height = 512;
-	const ctx = canvas.getContext("2d")!;
-	ctx.setTransform(0.48, 0, 0, 0.48, 256, 256);
-	ctx.lineCap = "round";
-	for (const s of [-1, 1]) {
-		for (const [z, r] of [[310, 70], [-462, 60]]) {
-			const gradient = ctx.createRadialGradient(standX * s, z, 9, standX * s, z, r);
-			gradient.addColorStop(0, "#ffffffc0");
-			gradient.addColorStop(1, "#ffffff00");
-			ctx.fillStyle = gradient;
-			ctx.fillRect(standX * s - r, z - r, 2 * r, 2 * r);
-		}
-		ctx.strokeStyle = "#ffffff09";
-		ctx.lineWidth = 60;
-		ctx.beginPath();
-		ctx.moveTo(standX * s, -460);
-		ctx.lineTo(standX * s, 310);
-		ctx.stroke();
-	}
-	const shadow = new THREE.Mesh(new THREE.PlaneGeometry(1067, 1067).rotateX(-Math.PI / 2),
-		new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(canvas), transparent: true, depthWrite: false, opacity: 0.52, color: 0x190e08}));
-	shadow.name = "contact-shadow";
-	shadow.position.y = 0.4;
-	stand.add(shadow);
-};
-
 export class RockingChair extends THREE.Group {
 	declare name: string;
 	readonly pivot: THREE.Group;
@@ -268,7 +239,6 @@ export class RockingChair extends THREE.Group {
 		makeBase(stand, f);
 		railMarkings(stand);
 		makePylons(stand, f);
-		makeShadow(stand);
 		this.pivot = group(root, "swing", ...AXIS);
 		const seat = group(this.pivot, "cradle", 0, -AXIS[1], -AXIS[2]);
 		seat.scale.setScalar(0.001);

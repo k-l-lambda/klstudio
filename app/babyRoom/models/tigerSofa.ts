@@ -228,7 +228,7 @@ const coverSeam = (at: SeatPattern["at"]): PatternPoint[] => {
 	return out;
 };
 
-const patch = (columns: number, rows: number, sample: Sample, uv: UV, shade: Shade): THREE.BufferGeometry => {
+const patch = (columns: number, rows: number, sample: Sample, uv: UV, shade: Shade = () => 1): THREE.BufferGeometry => {
 	const positions: number[] = [], coords: number[] = [], indices: number[] = [], colors: number[] = [];
 	const steps = 8, width = columns * steps + 1;
 	for (let j = 0; j <= rows * steps; ++j) {
@@ -254,16 +254,15 @@ const patch = (columns: number, rows: number, sample: Sample, uv: UV, shade: Sha
 };
 
 const falloff = (x: number) => Math.exp(-Math.abs(x));
-const ground = (y: number) => 1 - 0.4 * falloff(y / 29);
 // 1 in the seat well, fading to 0 by the arm's crest (u 3.5 → 5.5): the crease
 // where the seat meets the back is shaded, the smooth arm top running into the
 // back is not.
 const inWell = (u: number) => 1 - smooth((u - 3.5) / 2);
-const seatShadow = (u: number, v: number, [, y]: Point) => {
+const seatShadow = (u: number, v: number) => {
 	const well = Math.min(1, Math.max(0, (v - 4) / 2));
 	// Broad occlusion from the arm, not a dark crease along the bend.
 	const arm = Math.exp(-(((u - 3.4) / 2.4) ** 2));
-	return ground(y) * (1 - 0.23 * well * arm)
+	return (1 - 0.23 * well * arm)
 		* (1 - 0.65 * falloff((10 - v) / 0.85) * inWell(u)) * (1 - 0.12 * falloff((10 - u) / 0.2));
 };
 
@@ -326,35 +325,6 @@ const hem = (points: THREE.Vector2[], tape: boolean): THREE.BufferGeometry => {
 	return geo;
 };
 
-// Local contact occlusion complements the room's directional shadow. Draw from
-// the footprint, so the narrow dark core still matches the rounded front corners.
-const contact = (points: THREE.Vector2[]) => {
-	const canvas = document.createElement("canvas");
-	canvas.width = canvas.height = 512;
-	const ctx = canvas.getContext("2d")!;
-	ctx.setTransform(644, 0, 0, -644, 256, 256);
-	ctx.beginPath();
-	for (const p of points)
-		ctx.lineTo(p.x, p.y);
-	ctx.closePath();
-	ctx.fillStyle = "#fff";
-	for (const blur of [54, 20, 6]) {
-		ctx.shadowBlur = blur;
-		ctx.shadowColor = "#ffffffb0";
-		ctx.fill();
-	}
-	const mat = new THREE.MeshBasicMaterial({
-		map: new THREE.CanvasTexture(canvas), color: 0x120903, transparent: true, opacity: 0.83,
-		depthWrite: false, toneMapped: false,
-	});
-	const mesh = new THREE.Mesh(new THREE.PlaneGeometry(0.8, 0.8), mat);
-	mesh.name = "contact-shadow";
-	mesh.rotation.x = -Math.PI / 2;
-	mesh.position.y = 0.0003;
-	mesh.renderOrder = 1;
-	return mesh;
-};
-
 // Padded leather flaps: the profile turns around the free edge, then returns
 // down the pink lining. Curl both sheets together and tuck them into the crown.
 const ear = () => {
@@ -397,8 +367,8 @@ export const createTigerSofa = (): THREE.Group => {
 		group.add(mesh);
 	};
 	const base = patch(10, 10, seat, seatUV, seatShadow);
-	const flank = patch(11, 5, gusset, (u, v, [, y, z]) => [(250 - z) / 500, y / 360], (u, v, [, y]) => ground(y));
-	const reverse = patch(10, 7, (u, v) => head(u, 4 + v), (u, v) => [u / 10, v / 7], (u, v, [, y]) => ground(y));
+	const flank = patch(11, 5, gusset, (u, v, [, y, z]) => [(250 - z) / 500, y / 360]);
+	const reverse = patch(10, 7, (u, v) => head(u, 4 + v), (u, v) => [u / 10, v / 7]);
 	const flap = ear();
 	for (const s of [-1, 1]) {
 		add("ear", flap, fabrics.ear, s);
@@ -412,7 +382,6 @@ export const createTigerSofa = (): THREE.Group => {
 	const outline = footprint();
 	add("zipper-tape", hem(outline, true), fabrics.zipper);
 	add("bottom-leather", hem(outline, false), fabrics.back);
-	group.add(contact(outline));
 	group.userData = {buildMs: Math.round(performance.now() - start)};
 	return group;
 };

@@ -190,7 +190,6 @@ const makePylons = (stand: THREE.Group, f: Finishes) => {
 		else {
 			rod(hub, f.porcelain, [29, 0, 0], [59, 0, 0], 48);
 			box(hub, f.porcelain, [54, -19, 0], [27, 25, 100], 10);
-			label(hub, [62, 15, 0], [79, 54], true).rotation.y = Math.PI / 2;
 			oval(hub, f.button, [53, -34, 0], [10, 7, 29]);
 		}
 	}
@@ -245,6 +244,7 @@ export class RockingChair extends THREE.Group {
 	declare name: string;
 	readonly pivot: THREE.Group;
 	private readonly mobile: ReturnType<typeof makeSeat>;
+	readonly controlPanel: THREE.Mesh;
 	readonly powerKey: THREE.Mesh;
 	private readonly swing = new SeatPendulum();
 	private hovered = false;
@@ -275,6 +275,8 @@ export class RockingChair extends THREE.Group {
 		makeHangers(seat, f);
 		this.mobile = makeSeat(seat, f);
 		batch(stand);
+		this.controlPanel = label(stand, [standX + 62, AXIS[1] * 1000 + 15, AXIS[2] * 1000], [79, 54], true);
+		this.controlPanel.rotation.y = Math.PI / 2;
 		this.powerKey = powerButton(stand);
 		this.mobile.hangers.forEach(toy => batch(toy));
 		this.pose();

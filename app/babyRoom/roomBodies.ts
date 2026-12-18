@@ -2,6 +2,7 @@ import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import {BACK, BACK_RAIL, SWING_AXIS} from "./chairDimensions";
 import {LIFT, DRIVE, CASTER} from "./drumWheels";
+import {MAT, matAnchor, hingeSide} from "./matDimensions";
 
 
 export const STEP = 1 / 120;
@@ -107,6 +108,29 @@ export const createBody = (world: RAPIER.World, sofa: boolean, start: THREE.Vect
 	for (const desc of shapes(sofa))
 		world.createCollider(surface(desc, finish), body);
 	return body;
+};
+
+export const createPanelBody = (world: RAPIER.World, start: THREE.Vector3, orientation: THREE.Quaternion) => {
+	const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+		.setTranslation(start.x, start.y, start.z).setRotation(orientation).setUserData("play-mat")
+		.setLinearDamping(0.65).setAngularDamping(1.8).setAdditionalSolverIterations(6)
+		.setCcdEnabled(true).setSleeping(true));
+	const r = 0.003;
+	const panel = C.roundCuboid(MAT.pitch / 2 - r - 0.0005, MAT.thickness / 2 - r, MAT.depth / 2 - r, r);
+	world.createCollider(surface(panel.setMass(1.05), foam), body);
+	return body;
+};
+
+// Alternate top and bottom hinge axes so the four padded leaves stack
+// without sharing the same volume. Leave a small margin at the ±π wrap.
+export const linkPanels = (world: RAPIER.World, panels: RAPIER.RigidBody[]) => {
+	for (let i = 0; i < panels.length - 1; i++) {
+		const data = RAPIER.JointData.revolute(matAnchor(i, true), matAnchor(i, false), {x: 0, y: 0, z: 1});
+		const joint = world.createImpulseJoint(data, panels[i], panels[i + 1], false) as RAPIER.RevoluteImpulseJoint;
+		joint.setContactsEnabled(false);
+		joint.setLimits(hingeSide(i) > 0 ? 0 : -3.137, hingeSide(i) > 0 ? 3.137 : 0);
+		joint.configureMotorVelocity(0, 2.5);
+	}
 };
 
 // One 80 g shoe, centred on its own sole. The rubber grips the floor while

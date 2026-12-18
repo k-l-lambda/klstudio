@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
-import {createBody, createChairBodies, createSlipperBody, createWorld, STEP} from "./roomBodies";
+import {createBody, createChairBodies, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP} from "./roomBodies";
+import {PANELS} from "./matDimensions";
 import {DrumDrive} from "./drumDrive";
 import type {KubDrum} from "./models/kubDrum";
 import type {RoomState} from "./roomState";
@@ -50,6 +51,7 @@ export class RoomPhysics {
 	constructor (private room: RoomScene, size: {width: number, height: number, depth: number},
 		defaults: Map<THREE.Object3D, {start: THREE.Vector3, orientation: THREE.Quaternion}>, saved: RoomState | null) {
 		this.world = createWorld(size);
+		const panels: RAPIER.RigidBody[] = [];
 		for (const object of room.models.children) {
 			if (object === room.chair) {
 				const axis = room.chair.pivot.position.clone().applyQuaternion(object.quaternion).add(object.position);
@@ -60,12 +62,19 @@ export class RoomPhysics {
 				this.chair.recline(this.lastRecline);
 				continue;
 			}
-			const sofa = object.name === "tiger-sofa";
-			const slipper = object.name === "left-slipper" || object.name === "right-slipper";
-			if (!sofa && !slipper && object.name !== "kub-drum")
-				continue;
 			const {position, quaternion} = object;
-			const body = slipper ? createSlipperBody(this.world, position, quaternion) : createBody(this.world, sofa, position, quaternion);
+			const index = PANELS.indexOf(object.name);
+			let body: RAPIER.RigidBody;
+			if (index >= 0) {
+				body = createPanelBody(this.world, position, quaternion);
+				panels[index] = body;
+			}
+			else if (object.name === "left-slipper" || object.name === "right-slipper")
+				body = createSlipperBody(this.world, position, quaternion);
+			else if (object.name === "tiger-sofa" || object.name === "kub-drum")
+				body = createBody(this.world, object.name === "tiger-sofa", position, quaternion);
+			else
+				continue;
 			if (object.name === "kub-drum")
 				this.drum = {object: object as KubDrum, body, drive: new DrumDrive(this.world, body)};
 			const pose = saved?.bodies[object.name];
@@ -76,6 +85,7 @@ export class RoomPhysics {
 			const initial = defaults.get(object) ?? {start: position.clone(), orientation: quaternion.clone()};
 			this.items.push({object, body, ...initial, shadow: object.getObjectByName("contact-shadow")});
 		}
+		linkPanels(this.world, panels);
 		if (saved) {
 			this.drum?.drive.restore(saved.drum.drive);
 			this.syncModels();

@@ -59,7 +59,8 @@
 		</div>
 		<div class="toast" v-if="toast" role="status">{{toast}}</div>
 
-		<div v-if="showChair && !studioModel" class="hint">靠近或轻触摇椅显示控制 · 拖动座椅或挂件</div>
+		<div v-if="preset === 'mat' && !studioModel" class="hint">提起外沿向内翻折 · 拉起中缝拱起垫面</div>
+		<div v-else-if="showChair && !studioModel" class="hint">悬停或轻触右上方电源面板显示控制 · 拖动座椅或挂件</div>
 		<div v-else-if="(preset === 'kub-drum' || studioModel === 'kub-drum') && !powered" class="hint">轻触鼓圈上的电源键开机</div>
 		<div v-else-if="physicsReady" class="hint">拖动物件施力 · 松手抛出 · 拖动空白旋转视角</div>
 		<div v-else-if="!views.length" class="hint">拖动旋转 · 滚轮缩放 · 右键平移</div>
@@ -68,7 +69,9 @@
 
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
-	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION, MAT_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {createPlayMat, poseMat} from "../babyRoom/models/playMat";
+	import {MAT_VIEWS} from "../babyRoom/matViews";
 	import {createTigerSofa} from "../babyRoom/models/tigerSofa";
 	import {createKubDrum} from "../babyRoom/models/kubDrum";
 	import {RockingChair} from "../babyRoom/models/rockingChair";
@@ -81,6 +84,7 @@
 
 
 	const models = {
+		mat: {create: createPlayMat, views: MAT_VIEWS},
 		sofa: {create: createTigerSofa, views: []},
 		"kub-drum": {create: createKubDrum, views: KUB_DRUM_VIEWS},
 		"rocking-chair": {create: () => new RockingChair(), views: ROCKER_VIEWS},
@@ -110,6 +114,7 @@
 				folded: false,
 				attached: true,
 				angle: 0,
+				matFold: 0,
 				room: null as RoomScene | null,
 				observer: null as ResizeObserver | null,
 				toast: "",
@@ -156,6 +161,11 @@
 			}
 			else {
 				this.room.addModel(createTigerSofa(), {position: [-1.15, 0, -0.95], rotationY: 0.55});
+				const mat = createPlayMat();
+				mat.position.set(...MAT_POSITION);
+				mat.updateMatrixWorld();
+				for (const panel of [...mat.children])
+					this.room.addModel(panel, {position: mat.localToWorld(panel.position.clone()).toArray()});
 				this.room.addModel(createKubDrum(), {position: DRUM_POSITION, rotationY: 0.1});
 				this.room.addModel(new RockingChair(), {position: CHAIR_POSITION, rotationY: -0.14});
 				// Use the studio arrangement only for the initial placement. Each
@@ -205,6 +215,8 @@
 				const swing = Number(query.swing);
 				this.room.chair.pose(Math.abs(swing) <= 14 ? swing : 0, this.folded, this.attached);
 			}
+			if (this.studioModel === "mat" && query.matFold === "1")
+				this.poseStudioMat(MAT_VIEWS[0].fold);
 			if (typeof query.cam === "string") {
 				const c = query.cam.split(",").map(Number);
 				if (c.length >= 6 && c.every(Number.isFinite))
@@ -313,30 +325,25 @@
 					this.hideHud();
 			},
 
-			updateHud (event: PointerEvent): void {
+			updateHud (event: PointerEvent, hit: RoomControl | null): void {
 				if (this.panelOpen)
 					return;
-				const bounds = this.room?.chairBounds();
-				if (!bounds) {
-					this.hud = null;
-					return;
-				}
-				const rect = (this.$refs.stage as HTMLElement).getBoundingClientRect();
-				const x = event.clientX - rect.left, y = event.clientY - rect.top;
-				const margin = 30;
-				if (x < bounds.min.x - margin || x > bounds.max.x + margin || y < bounds.min.y - margin || y > bounds.max.y + margin) {
+				if (hit?.kind !== "chair-panel" && hit?.kind !== "chair-power") {
 					if (event.pointerType === "touch")
 						this.hideHud();
 					else
 						this.leaveHud(event);
 					return;
 				}
+				const bounds = this.room?.panelBounds();
+				if (!bounds)
+					return;
 				this.keepHud();
-				// Attach to the lower edge of the projected stand. Clamp the whole
-				// panel to the viewport, above the view buttons and touch controls.
+				const rect = (this.$refs.stage as HTMLElement).getBoundingClientRect();
 				const half = Math.min(215, rect.width / 2);
 				const cx = Math.max(half, Math.min(rect.width - half, (bounds.min.x + bounds.max.x) / 2));
-				const cy = Math.max(100, Math.min(rect.height - (rect.width < 700 ? 137 : 75), bounds.max.y + 18));
+				const gap = rect.width < 480 ? 54 : 30;
+				const cy = bounds.max.y + 2 * gap > rect.height ? bounds.min.y - gap : bounds.max.y + gap;
 				if (this.hud?.x !== cx || this.hud?.y !== cy)
 					this.hud = {x: cx, y: cy};
 			},
@@ -345,8 +352,8 @@
 				if (!event.isPrimary || event.button !== 0 || !this.room?.controls.enabled)
 					return;
 				this.panelOpen = false;
-				this.updateHud(event);
 				const hit = this.room.pickControl(event.clientX, event.clientY);
+				this.updateHud(event, hit);
 				if (!hit)
 					return;
 				if (hit.kind === "swing") {
@@ -366,8 +373,9 @@
 				const start = this.press;
 				if (!start) {
 					if (event.pointerType !== "touch" && !event.buttons && this.room) {
-						this.updateHud(event);
-						this.room.hoverPower(this.room.pickControl(event.clientX, event.clientY, true));
+						const hit = this.room.pickControl(event.clientX, event.clientY, true);
+						this.updateHud(event, hit);
+						this.room.hoverPower(hit);
 					}
 					return;
 				}
@@ -449,6 +457,11 @@
 				this.angle = 0;
 			},
 
+			poseStudioMat (angle: number): void {
+				this.matFold = angle;
+				poseMat(this.room!.models.children[0], angle);
+			},
+
 			setAngle (angle: number): void {
 				const view = this.views[angle - 1];
 				if (!view || !this.room)
@@ -456,6 +469,8 @@
 				this.angle = angle;
 				this.hideHud();
 				this.preset = this.studioModel;
+				if (this.studioModel === "mat")
+					this.poseStudioMat(MAT_VIEWS[angle - 1].fold);
 				if (this.room.chair) {
 					this.rocking = false;
 					const pose = ROCKER_VIEWS[angle - 1];
@@ -483,7 +498,10 @@
 						this.attached = true;
 						this.recline = BACK.neutral;
 						this.room.clearModels();
-						this.room.addModel(models[model as Model].create());
+						this.matFold = 0;
+						// The mat references use diffuse light; keep contact AO but omit
+						// the hard window shadow across the raised fold in the studio.
+						this.room.addModel(models[model as Model].create(), {shadows: model !== "mat"});
 						this.studioModel = model;
 					}
 				}
@@ -500,6 +518,7 @@
 					values.push(n(roll, 3));
 				const query = {...this.$route.query, cam: values.join(","), view: !this.studioModel && this.showChair ? "rocking-chair" : undefined, angle: undefined,
 					model: this.views.length ? this.studioModel : undefined,
+					matFold: this.matFold ? "1" : undefined,
 					recline: this.room?.chair && this.recline !== BACK.neutral ? String(this.recline) : undefined,
 					// An explicit upright pose overrides a folded chair in local storage.
 					fold: !this.attached ? "off" : this.folded ? "1" : this.showChair ? "0" : undefined,

@@ -7,8 +7,9 @@ import {GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader";
 import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment";
 import type {RoomState} from "./roomState";
 import type {RoomPhysics} from "./roomPhysics";
-import {DrumOcclusion} from "./drumOcclusion";
+import {RoomOcclusion} from "./roomOcclusion";
 import {BACK} from "./chairDimensions";
+import {MAT, PANELS} from "./matDimensions";
 import type {RockingChair} from "./models/rockingChair";
 import type {KubDrum} from "./models/kubDrum";
 
@@ -28,14 +29,16 @@ export interface CameraPreset {
 
 export const CHAIR_POSITION: [number, number, number] = [0.67, 0, -0.86];
 export const SLIPPER_POSITION: [number, number, number] = [-0.78, 0, -0.55];
-export const DRUM_POSITION: [number, number, number] = [-0.48, 0, -1.23];
+export const MAT_POSITION: [number, number, number] = [-0.22, 0, 0.57];
+export const DRUM_POSITION: [number, number, number] = [MAT_POSITION[0] - MAT.pitch / 2, MAT.thickness, MAT_POSITION[2] - 0.27];
 
 export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "door", label: "门口", position: [1.6, 1.6, 3.2], target: [0, 0.8, 0]},
 	{name: "corner", label: "墙角", position: [-1.7, 2.3, 1.5], target: [0.3, 0.6, -0.4]},
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
-	{name: "play", label: "互动", position: [-0.69, 1.14, 0.26], target: [-0.82, 0.15, -1.02]},
+	{name: "play", label: "互动", position: [-0.19, 2.28, 2.46], target: [-0.37, 0.12, 0.07]},
 	// Model presets are relative to the current object origin, not its startup position.
+	{name: "mat", model: "mat", label: "游戏垫", position: [0.26, 1.25, 2.04], target: [0, 0.12, 0]},
 	{name: "sofa", model: "tiger-sofa", label: "沙发", position: [0.86, 0.68, 0.52], target: [0, 0.245, 0]},
 	{name: "rocking-chair", model: "rocking-chair", label: "摇椅", position: [0.91, 0.89, 1.54], target: [0, 0.383, -0.02]},
 	{name: "cock-slipper", model: "cock-slipper", label: "小鸡拖鞋", position: [0.316, 0.152, 0.161], target: [0, 0.032, 0]},
@@ -43,7 +46,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 ];
 
 
-export type RoomControl = {kind: "chair-power" | "drum-power"}
+export type RoomControl = {kind: "chair-power" | "chair-panel" | "drum-power"}
 	| {kind: "swing", axis: THREE.Vector2, angle: number}
 	| {kind: "toy", index: number, plane: THREE.Plane, offset: THREE.Vector3};
 
@@ -83,7 +86,7 @@ export class RoomScene {
 	readonly shell = new THREE.Group();
 	readonly models = new THREE.Group();
 
-	private readonly drumAO = new DrumOcclusion();
+	private readonly ao = new RoomOcclusion();
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
@@ -166,9 +169,9 @@ export class RoomScene {
 		const accentMat = new THREE.MeshStandardMaterial({color: 0xcfe3ea, roughness: 0.95});
 		const trimMat = new THREE.MeshStandardMaterial({color: 0xffffff, roughness: 0.6});
 
-		this.drumAO.apply(floorMat);
+		this.ao.apply(floorMat, "floor");
 		const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
-		floor.onBeforeRender = () => this.drumAO.update(this.drum);
+		this.scene.onBeforeRender = () => this.ao.update(this.drum, this.models);
 		floor.name = "floor";
 		floor.rotation.x = -Math.PI / 2;
 		floor.receiveShadow = true;
@@ -271,6 +274,10 @@ export class RoomScene {
 				}
 			});
 		}
+		if (PANELS.includes(object.name)) {
+			const pad = object.getObjectByName("pu-cover") as THREE.Mesh;
+			this.ao.apply(pad.material as THREE.MeshStandardMaterial, "mat");
+		}
 		if (object.name === "rocking-chair")
 			this.chair = object as RockingChair;
 		if (object.name === "kub-drum")
@@ -318,12 +325,26 @@ export class RoomScene {
 		// unavailable). Keep reset transforms separate from the loaded poses.
 		const defaults = new Map<THREE.Object3D, {start: THREE.Vector3, orientation: THREE.Quaternion}>();
 		if (saved) {
+			const newMat = !saved.bodies[PANELS[0]];
 			for (const object of this.models.children) {
 				const pose = saved.bodies[object.name];
 				if (pose && object !== this.chair) {
 					defaults.set(object, {start: object.position.clone(), orientation: object.quaternion.clone()});
-					object.position.fromArray(pose.position);
+					const p = object.position.fromArray(pose.position);
 					object.quaternion.fromArray(pose.rotation).normalize();
+					if (newMat) {
+						// Migrate the old factory drum position onto the mat, but keep
+						// user placements and lift any resting props clear of the foam.
+						const drum = object === this.drum;
+						const margin = drum ? 0.12 : object.name === "tiger-sofa" ? 0.34 : 0.09;
+						if (drum && Math.hypot(p.x + 0.48, p.z + 1.23, p.y) < 0.003)
+							p.set(...DRUM_POSITION);
+						else if (Math.abs(p.x - MAT_POSITION[0]) < MAT.width / 2 + margin
+							&& Math.abs(p.z - MAT_POSITION[2]) < MAT.depth / 2 + margin && p.y < MAT.thickness) {
+							p.y += MAT.thickness;
+							pose.sleeping = false;
+						}
+					}
 				}
 			}
 		}
@@ -350,19 +371,18 @@ export class RoomScene {
 	}
 
 
-	// Project just the stand's extrema, not its moving parts or ground shadow.
-	// The HUD stays still as the seat rocks, including in wide room views.
-	chairBounds (): THREE.Box2 | null {
+	// Position the HUD next to the printed plate. Only the ray hit below
+	// triggers it; an empty part of this screen rectangle is not a target.
+	panelBounds (): THREE.Box2 | null {
 		if (!this.chair)
 			return null;
 		const canvas = this.renderer.domElement;
+		const panel = this.chair.controlPanel, vertices = panel.geometry.attributes.position;
 		const bounds = new THREE.Box2(), p = new THREE.Vector3();
-		for (const side of [-1, 1]) {
-			for (const [y, z] of [[0, -0.49], [0, 0.34], [0.91, -0.01], [0.42, 0.41], [0.67, -0.29]]) {
-				p.set(0.305 * side, y, z).applyMatrix4(this.chair.pivot.parent.matrixWorld).project(this.camera);
-				if (p.z >= -1 && p.z <= 1)
-					bounds.expandByPoint(new THREE.Vector2((p.x + 1) * canvas.clientWidth / 2, (1 - p.y) * canvas.clientHeight / 2));
-			}
+		for (let i = 0; i < vertices.count; i++) {
+			p.fromBufferAttribute(vertices, i).applyMatrix4(panel.matrixWorld).project(this.camera);
+			if (p.z >= -1 && p.z <= 1)
+				bounds.expandByPoint(new THREE.Vector2((p.x + 1) * canvas.clientWidth / 2, (1 - p.y) * canvas.clientHeight / 2));
 		}
 		return bounds.isEmpty() ? null : bounds;
 	}
@@ -374,13 +394,13 @@ export class RoomScene {
 	}
 
 
-	// Only test all the geometry on hover if the ray intersects a key first.
+	// Only test all geometry on hover for a potential key or panel hit.
 	// The full hit test stops the switch being activated through another part.
-	pickControl (x: number, y: number, keysOnly = false): RoomControl | null {
+	pickControl (x: number, y: number, hover = false): RoomControl | null {
 		this.cast(x, y);
 		const ray = this.pointer;
-		if (keysOnly && !(this.drum && ray.intersectObject(this.drum.powerKey).length)
-			&& !(this.chair && ray.intersectObject(this.chair.powerKey).length))
+		if (hover && !(this.drum && ray.intersectObject(this.drum.powerKey).length)
+			&& !(this.chair && (ray.intersectObject(this.chair.powerKey).length || ray.intersectObject(this.chair.controlPanel).length)))
 			return null;
 		const hit = ray.intersectObjects(this.models.children, true).find(h => {
 			if (h.object.name === "contact-shadow")
@@ -397,7 +417,9 @@ export class RoomScene {
 			return {kind: "drum-power"};
 		if (hit.object === this.chair?.powerKey)
 			return {kind: "chair-power"};
-		if (keysOnly || !this.chair || !this.chair.pivot.getObjectById(hit.object.id))
+		if (hit.object === this.chair?.controlPanel)
+			return {kind: "chair-panel"};
+		if (hover || !this.chair || !this.chair.pivot.getObjectById(hit.object.id))
 			return null;
 		const index = this.chair.toyIndex(hit.object);
 		if (index >= 0) {
@@ -454,7 +476,17 @@ export class RoomScene {
 		if (p.model) {
 			if (this.shell.visible) {
 				const model = this.models.getObjectByName(p.model);
-				if (name === "cock-slipper") {
+				if (name === "mat") {
+					const centre = new THREE.Vector3();
+					for (const panel of PANELS) {
+						const leaf = this.models.getObjectByName(panel);
+						if (leaf)
+							centre.addScaledVector(leaf.position, 1 / PANELS.length);
+					}
+					this.camera.position.add(centre);
+					this.controls.target.add(centre);
+				}
+				else if (name === "cock-slipper") {
 					// Frame both soles even after they have been thrown apart.
 					const left = this.models.getObjectByName("left-slipper");
 					const right = this.models.getObjectByName("right-slipper");
@@ -481,7 +513,7 @@ export class RoomScene {
 		if (p.model || name === "play") {
 			// Leave room for the models on a portrait screen.
 			const target = this.controls.target;
-			const minAspect = name === "play" || name === "cock-slipper" ? 0.98 : drum ? 0.81 : 0.76;
+			const minAspect = name === "mat" ? 1.15 : name === "play" || name === "cock-slipper" ? 0.98 : drum ? 0.81 : 0.76;
 			this.camera.position.sub(target).multiplyScalar(Math.max(1, minAspect / this.camera.aspect)).add(target);
 		}
 		this.controls.update();
@@ -529,9 +561,8 @@ export class RoomScene {
 		this.scene.background = new THREE.Color(on ? 0xf4f2ef : 0xf3eee7);
 		if (on && !this.studioFloor) {
 			const receiver = new THREE.ShadowMaterial({opacity: 0.22});
-			this.drumAO.apply(receiver, true);
+			this.ao.apply(receiver, "studio");
 			this.studioFloor = new THREE.Mesh(new THREE.PlaneGeometry(8, 8), receiver);
-			this.studioFloor.onBeforeRender = () => this.drumAO.update(this.drum);
 			this.studioFloor.rotation.x = -Math.PI / 2;
 			this.studioFloor.receiveShadow = true;
 			this.scene.add(this.studioFloor);

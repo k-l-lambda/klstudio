@@ -50,6 +50,18 @@
 				</label>
 				<button @click="foldBar">{{!attached ? "装上拱架" : folded ? "竖起拱架" : "放下拱架"}}</button>
 			</section>
+			<section v-if="panelOpen && (!studioModel || studioModel === 'peanut-desk')" class="desk-tools">
+				<h3>花生桌</h3>
+				<label class="desk-extension">
+					<input type="checkbox" v-model="desk.extended" @change="adjustDesk" /> 装上延长段
+				</label>
+				<output>桌高约 {{deskCm}} cm</output>
+				<label class="recline">脚套档位
+					<input type="range" min="0" :max="lastNotch" v-model.number="desk.notch" @input="adjustDesk" />
+					<output>{{desk.notch + 1}} / {{lastNotch + 1}}</output>
+				</label>
+				<button v-if="physicsReady" class="place-drum" @click="placeDrum">放乐手鼓上桌</button>
+			</section>
 			<section v-if="panelOpen" class="tools">
 				<h3>工具</h3>
 				<button class="copy" title="复制位置、目标、视角与滚转参数" @click="copyCamera">复制机位</button>
@@ -59,7 +71,8 @@
 		</div>
 		<div class="toast" v-if="toast" role="status">{{toast}}</div>
 
-		<div v-if="preset === 'mat' && !studioModel" class="hint">提起外沿向内翻折 · 拉起中缝拱起垫面</div>
+		<div v-if="preset === 'peanut-desk' || studioModel === 'peanut-desk'" class="hint">展开控制面板可拆装延长段、调节脚套高度</div>
+		<div v-else-if="preset === 'mat' && !studioModel" class="hint">提起外沿向内翻折 · 拉起中缝拱起垫面</div>
 		<div v-else-if="showChair && !studioModel" class="hint">悬停或轻触右上方电源面板显示控制 · 拖动座椅或挂件</div>
 		<div v-else-if="(preset === 'kub-drum' || studioModel === 'kub-drum') && !powered" class="hint">轻触鼓圈上的电源键开机</div>
 		<div v-else-if="physicsReady" class="hint">拖动物件施力 · 松手抛出 · 拖动空白旋转视角</div>
@@ -69,7 +82,10 @@
 
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
-	import {RoomScene, CAMERA_PRESETS, DRUM_POSITION, MAT_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {RoomScene, CAMERA_PRESETS, DESK_POSITION, DRUM_POSITION, MAT_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {PeanutDesk} from "../babyRoom/models/peanutDesk";
+	import {DEFAULT_DESK, DESK, deskHeight, validDesk} from "../babyRoom/deskDimensions";
+	import {DESK_VIEWS} from "../babyRoom/deskViews";
 	import {createPlayMat, poseMat} from "../babyRoom/models/playMat";
 	import {MAT_VIEWS} from "../babyRoom/matViews";
 	import {createTigerSofa} from "../babyRoom/models/tigerSofa";
@@ -84,6 +100,7 @@
 
 
 	const models = {
+		"peanut-desk": {create: () => new PeanutDesk(), views: DESK_VIEWS},
 		mat: {create: createPlayMat, views: MAT_VIEWS},
 		sofa: {create: createTigerSofa, views: []},
 		"kub-drum": {create: createKubDrum, views: KUB_DRUM_VIEWS},
@@ -115,6 +132,8 @@
 				attached: true,
 				angle: 0,
 				matFold: 0,
+				desk: {...DEFAULT_DESK},
+				lastNotch: DESK.last,
 				room: null as RoomScene | null,
 				observer: null as ResizeObserver | null,
 				toast: "",
@@ -136,6 +155,10 @@
 
 			viewsForPreset (): boolean {
 				return !!models[this.preset as Model]?.views.length;
+			},
+
+			deskCm (): number {
+				return Math.round(deskHeight(this.desk) * 100);
 			},
 
 			hasChair (): boolean {
@@ -160,6 +183,7 @@
 				this.studioModel = typeof query.model === "string" && Object.hasOwn(models, query.model) ? query.model : "sofa";
 			}
 			else {
+				this.room.addModel(new PeanutDesk(), {position: DESK_POSITION, rotationY: -0.18});
 				this.room.addModel(createTigerSofa(), {position: [-1.15, 0, -0.95], rotationY: 0.55});
 				const mat = createPlayMat();
 				mat.position.set(...MAT_POSITION);
@@ -180,6 +204,10 @@
 				}
 				const saved = readRoom();
 				if (saved) {
+					if (saved.desk) {
+						this.desk = saved.desk;
+						this.room.adjustDesk(this.desk);
+					}
 					this.powered = saved.drum.powered;
 					this.room.setDrumPower(this.powered, saved.drum.lightPhase);
 					if (query.fold === undefined && query.swing === undefined) {
@@ -214,6 +242,13 @@
 				this.attached = query.fold !== "off";
 				const swing = Number(query.swing);
 				this.room.chair.pose(Math.abs(swing) <= 14 ? swing : 0, this.folded, this.attached);
+			}
+			if (this.room.desk && typeof query.notch === "string" && (query.ext === "0" || query.ext === "1")) {
+				const setting = {extended: query.ext === "1", notch: Number(query.notch)};
+				if (validDesk(setting)) {
+					this.desk = setting;
+					this.adjustDesk();
+				}
 			}
 			if (this.studioModel === "mat" && query.matFold === "1")
 				this.poseStudioMat(MAT_VIEWS[0].fold);
@@ -422,6 +457,20 @@
 				this.room?.setDrumPower(this.powered);
 			},
 
+			placeDrum (): void {
+				if (!this.room?.placeDrumOnDesk()) {
+					this.showToast("请先放平花生桌并清空桌面右侧");
+					return;
+				}
+				this.setPreset("peanut-desk");
+				this.closePanel();
+			},
+
+			adjustDesk (): void {
+				this.clearAngle();
+				this.room?.adjustDesk(this.desk);
+			},
+
 			adjustBack (): void {
 				this.clearAngle();
 				this.room?.chair?.setRecline(this.recline);
@@ -448,6 +497,7 @@
 				this.attached = true;
 				this.powered = false;
 				this.recline = BACK.neutral;
+				this.desk = {...DEFAULT_DESK};
 				this.room?.resetModels();
 				this.setPreset("play");
 				this.saveRoom();
@@ -469,6 +519,11 @@
 				this.angle = angle;
 				this.hideHud();
 				this.preset = this.studioModel;
+				if (this.studioModel === "peanut-desk") {
+					const {extended, notch} = DESK_VIEWS[angle - 1];
+					this.desk = {extended, notch};
+					this.room.adjustDesk(this.desk);
+				}
 				if (this.studioModel === "mat")
 					this.poseStudioMat(MAT_VIEWS[angle - 1].fold);
 				if (this.room.chair) {
@@ -499,6 +554,7 @@
 						this.recline = BACK.neutral;
 						this.room.clearModels();
 						this.matFold = 0;
+						this.desk = {...DEFAULT_DESK};
 						// The mat references use diffuse light; keep contact AO but omit
 						// the hard window shadow across the raised fold in the studio.
 						this.room.addModel(models[model as Model].create(), {shadows: model !== "mat"});
@@ -519,6 +575,8 @@
 				const query = {...this.$route.query, cam: values.join(","), view: !this.studioModel && this.showChair ? "rocking-chair" : undefined, angle: undefined,
 					model: this.views.length ? this.studioModel : undefined,
 					matFold: this.matFold ? "1" : undefined,
+					ext: this.room?.desk ? String(Number(this.desk.extended)) : undefined,
+					notch: this.room?.desk ? String(this.desk.notch) : undefined,
 					recline: this.room?.chair && this.recline !== BACK.neutral ? String(this.recline) : undefined,
 					// An explicit upright pose overrides a folded chair in local storage.
 					fold: !this.attached ? "off" : this.folded ? "1" : this.showChair ? "0" : undefined,
@@ -656,6 +714,12 @@
 		padding: 6px;
 		border-radius: 20px;
 	}
+	.desk-tools { align-items: center; justify-content: space-between; }
+	.desk-extension { display: flex; align-items: center; gap: 5px; padding: 4px; cursor: pointer; }
+	.desk-extension input { accent-color: #557373; }
+	.desk-tools output { white-space: nowrap; font-variant-numeric: tabular-nums; }
+	.desk-tools .recline input { min-width: 40px; }
+	.desk-tools .place-drum { order: 2; flex-basis: 100%; }
 	.recline { display: flex; align-items: center; gap: 6px; padding: 5px 8px; }
 	.recline input { margin: 0; width: 112px; accent-color: #557373; }
 	.recline output { min-width: 32px; font-variant-numeric: tabular-nums; }

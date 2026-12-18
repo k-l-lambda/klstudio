@@ -3,6 +3,7 @@ import * as RAPIER from "@dimforge/rapier3d-compat";
 import {BACK, BACK_RAIL, SWING_AXIS} from "./chairDimensions";
 import {LIFT, DRIVE, CASTER} from "./drumWheels";
 import {MAT, matAnchor, hingeSide} from "./matDimensions";
+import {DESK, deskOutline, legPoint, legs} from "./deskDimensions";
 
 
 export const STEP = 1 / 120;
@@ -108,6 +109,61 @@ export const createBody = (world: RAPIER.World, sofa: boolean, start: THREE.Vect
 	for (const desc of shapes(sofa))
 		world.createCollider(surface(desc, finish), body);
 	return body;
+};
+
+// Only the two upper hulls carry the drum; a contact with a foot or tube
+// does not make the motor eligible to drive.
+const deskTops = new WeakSet<RAPIER.Collider>();
+export const isDeskTop = (c: RAPIER.Collider) => deskTops.has(c);
+
+// Keep the under-table gap open. Two convex lobes preserve the centre
+// recess, and the leg capsules move along the same axes as the meshes.
+export const createDeskBody = (world: RAPIER.World, start: THREE.Vector3, orientation: THREE.Quaternion, height: number) => {
+	const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+		.setTranslation(start.x, start.y, start.z).setRotation(orientation)
+		.setLinearDamping(0.56).setAngularDamping(1.25).setCcdEnabled(true).setSleeping(true));
+	const hard = {bounce: 0.22, friction: 0.54};
+	const half = deskOutline(9).filter(p => p.x >= 0);
+	const top = [-1, 1].map(side => {
+		const points = half.flatMap(p => [side * p.x, 0, p.y, side * p.x, -DESK.thickness, p.y]);
+		const shape = C.convexHull(new Float32Array(points))!;
+		const collider = world.createCollider(surface(shape.setTranslation(0, height, 0).setMass(1.75), hard), body);
+		deskTops.add(collider);
+		return collider;
+	});
+	const supports = legs.map(leg => {
+		const axis = new THREE.Vector3(-leg.dx, 1, -leg.dz).normalize();
+		const rotation = new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0, 1, 0), axis);
+		const dimensions = (h: number) => {
+			const low = DESK.sleeve - 0.023, high = h - DESK.thickness;
+			return {bottom: legPoint(leg, h, 0.029 + 0.051 * axis.y), middle: legPoint(leg, h, (high + low) / 2),
+				halfHeight: (high - low) / (2 * axis.y)};
+		};
+		const {bottom, middle, halfHeight} = dimensions(height);
+		const sleeve = C.capsule(0.051, 0.029).setRotation(rotation).setTranslation(bottom.x, bottom.y, bottom.z).setMass(0.21);
+		const tube = C.capsule(halfHeight, 0.023).setRotation(rotation).setTranslation(middle.x, middle.y, middle.z).setMass(0.26);
+		const foot = world.createCollider(surface(sleeve, foam), body), shaft = world.createCollider(surface(tube, hard), body);
+		return (h: number) => {
+			const d = dimensions(h);
+			foot.setTranslationWrtParent(d.bottom);
+			shaft.setHalfHeight(d.halfHeight);
+			shaft.setTranslationWrtParent(d.middle);
+		};
+	});
+	const adjust = (h: number) => {
+		for (const plate of top)
+			plate.setTranslationWrtParent({x: 0, y: h, z: 0});
+		for (const move of supports)
+			move(h);
+		body.recomputeMassPropertiesFromColliders();
+		height = h;
+	};
+	return {
+		body, adjust,
+		get height () {
+			return height;
+		},
+	};
 };
 
 export const createPanelBody = (world: RAPIER.World, start: THREE.Vector3, orientation: THREE.Quaternion) => {

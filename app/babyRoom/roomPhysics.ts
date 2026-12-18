@@ -168,10 +168,15 @@ export class RoomPhysics {
 	// Spring-damper at the actual hit, not a teleport of the object origin.
 	// Include angular velocity at the grab point and cap the acceleration so
 	// a jump in pointer coordinates doesn't fire the object across the room.
-	private pull ({item: {body}, local, target}: Grab): void {
+	private pull ({item: {body}, ear, local, target}: Grab): void {
+		const tension = ear?.tension ?? 1;
+		if (!tension)
+			return;
+		ear?.gripPoint(local);
 		this.point.copy(local).applyQuaternion(body.rotation()).add(body.translation());
 		this.velocity.copy(body.angvel()).cross(this.impulse.subVectors(this.point, body.worldCom())).add(body.linvel());
-		this.impulse.subVectors(target, this.point).multiplyScalar(350).addScaledVector(this.velocity, -23)
+		this.impulse.subVectors(target, this.point).multiplyScalar(350 * tension)
+			.addScaledVector(this.velocity, ear ? -38 * Math.sqrt(tension) : -23)
 			.clampLength(0, 47).multiplyScalar(body.mass() * STEP);
 		body.applyImpulseAtPoint(this.impulse, this.point, true);
 	}
@@ -255,7 +260,7 @@ export class RoomPhysics {
 		const seat = this.room.chair?.pivot;
 		const angle = this.room.chair?.backAngle;
 		const swing = !!this.chair && seat && (seat.rotation.x !== this.lastAngle || angle !== this.lastRecline);
-		const rigid = swing || (this.grab && !this.grab.ear) || this.items.some(i => !i.body.isSleeping());
+		const rigid = swing || (this.grab && (!this.grab.ear || this.grab.ear.tension > 0)) || this.items.some(i => !i.body.isSleeping());
 		if (!rigid && !this.sofa?.ears.some(e => e.active))
 			return false;
 		this.remainder += this.previous ? Math.min((now - this.previous) / 1000, 8 * STEP) : STEP;
@@ -271,15 +276,17 @@ export class RoomPhysics {
 				this.chair.pivot.setNextKinematicRotation(this.hingeRotation);
 			}
 			if (rigid) {
-				if (this.grab && !this.grab.ear)
+				if (this.grab)
 					this.pull(this.grab);
 				if (this.drum)
 					this.drum.drive.step(this.drum.object.powered, this.grab?.item.body === this.drum.body);
 				this.world.step();
 			}
 			if (this.sofa) {
-				for (const ear of this.sofa.ears)
-					ear.step(STEP, this.sofa.body, ear === this.grab?.ear ? this.grab.target : undefined);
+				for (const ear of this.sofa.ears) {
+					const drag = ear === this.grab?.ear ? this.grab : null;
+					ear.step(STEP, this.sofa.body, drag?.target, drag?.plane.normal);
+				}
 			}
 			this.remainder -= STEP;
 		}

@@ -47,11 +47,40 @@ RAPIER.init().then(() => {
 	for (const ear of [left, right])
 		settle(ear);
 	const tip = centre(left, 12), root = centre(left, 0), rest = length(left);
+	// Light pulls must bend the flap without waking the rigid sofa. A long
+	// pull takes up the remaining slack, including close to the pinned seam.
+	for (const station of [12, 3]) {
+		const contact = centre(right, station), grip = new V();
+		right.hold(contact);
+		const move = (dz: number) => contact.clone().add(new V(0, 0, dz)).applyQuaternion(rotation).add(start);
+		const light = station === 12 ? 0.02 : 0.003;
+		for (let i = 0; i < 40; i++) {
+			right.step(STEP, body, move(light));
+			assert.equal(right.tension, 0, "a light tug must not pull the rigid body");
+		}
+		right.gripPoint(grip);
+		if (station === 12)
+			assert(grip.z - contact.z > 0.016, "tip should follow most of a 20 mm transverse pull");
+		for (let i = 0; i < 36; i++) {
+			const before = right.tension;
+			right.step(STEP, body, move(0.2));
+			assert(right.tension - before <= 0.14, "load must build gradually");
+		}
+		assert.equal(right.tension, 1);
+		right.release();
+		assert.equal(right.tension, 0);
+		settle(right);
+	}
+	right.reset();
+	settle(right);
 	for (const pull of [new V(0, 0, 0.25), new V(0, 0, -0.25), new V(0, 0.6, 0)]) {
 		const local = tip.clone();
 		local.x *= -1;
 		left.hold(local);
-		const target = local.add(pull).applyQuaternion(rotation).add(start);
+		const grip = new V();
+		left.gripPoint(grip);
+		assert(grip.distanceTo(local) < 1e-8, "no jump on a mirrored ear grab");
+		const target = local.clone().add(pull).applyQuaternion(rotation).add(start);
 		for (let i = 0; i < 90; ++i) {
 			left.step(STEP, body, target);
 			left.render();
@@ -60,8 +89,13 @@ RAPIER.init().then(() => {
 			assert(Math.abs(vertex(left, 24).distanceTo(vertex(left, 25)) - 0.01) < 0.001, "lining must follow the outer skin");
 		}
 		assert.deepEqual(centre(right, 12), tip, "grabbing one ear must not deform the other");
-		if (pull.z)
+		left.gripPoint(grip);
+		if (pull.z) {
 			assert((centre(left, 12).z - tip.z) * Math.sign(pull.z) > 0.009, "tip should bend with the grab");
+			assert((grip.z - local.z) * Math.sign(pull.z) > 0.009, "spring attachment follows the bent cloth");
+		}
+		else
+			assert(grip.distanceTo(local) < 0.02, "the ear cannot absorb a long lift by stretching");
 		left.release();
 		let overshoot = false;
 		for (let i = 0; i < 30; ++i) {

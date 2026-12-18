@@ -26,7 +26,8 @@ export class DrumDrive {
 	private forward = new THREE.Vector3();
 	private right = new THREE.Vector3();
 	private velocity = new THREE.Vector3();
-	private point = new THREE.Vector3();
+	private tangent = new THREE.Vector3();
+	private across = new THREE.Vector3();
 	private impulse = new THREE.Vector3();
 	readonly spin = [0, 0, 0];
 	steering = 0;
@@ -65,23 +66,31 @@ export class DrumDrive {
 		this.spin.fill(0);
 	}
 
-	// Rapier supplies contacts from the last completed step. Reject separating
-	// wheels as well as speculative contacts, walls, and the body resting on its side.
+	private readonly contacts = [0, 1, 2].map(() => ({
+		normal: new THREE.Vector3(), point: new THREE.Vector3(), support: null as RigidBody | null,
+	}));
+	private readonly surfaceVelocity = new THREE.Vector3();
+
+	// Use a loaded tyre contact, not the height of the wheel above the room
+	// floor. Either side of a folded leaf can be the supporting surface.
 	private grounded (index: number): boolean {
-		const wheel = this.body.collider(index);
-		const radius = index === 2 ? CASTER.radius : DRIVE.radius;
-		if (wheel.translation().y > radius + 0.0005)
-			return false;
-		let loaded = false;
+		const wheel = this.body.collider(index), contact = this.contacts[index];
+		let load = 0;
 		this.world.contactPairsWith(wheel, other => {
-			if (!other.parent()) {
-				this.world.contactPair(wheel, other, (m, flipped) => {
-					if (m.normal().y * (flipped ? 1 : -1) > 0.9 && m.numContacts() && m.contactImpulse(0) > 0)
-						loaded = true;
-				});
-			}
+			const support = other.parent();
+			if (support && support.userData !== "play-mat")
+				return;
+			this.world.contactPair(wheel, other, (m, flipped) => {
+				const sign = flipped ? 1 : -1, n = m.normal();
+				if (n.y * sign < 0.85 || !m.numContacts() || !m.numSolverContacts() || m.contactImpulse(0) <= load)
+					return;
+				load = m.contactImpulse(0);
+				contact.normal.copy(n).multiplyScalar(sign);
+				contact.point.copy(m.solverContactPoint(0));
+				contact.support = support;
+			});
 		});
-		return loaded;
+		return load > 0;
 	}
 
 	private checkBumper (): void {
@@ -148,11 +157,17 @@ export class DrumDrive {
 		for (let i = 0; i < 3; i++) {
 			if (!supported[i])
 				continue;
-			this.point.copy(this.body.collider(i).translation()).setY(0);
-			this.velocity.copy(omega).cross(this.impulse.subVectors(this.point, centre)).add(v);
-			if (this.velocity.y > 0.05)
+			const {normal, point, support} = this.contacts[i];
+			this.velocity.copy(omega).cross(this.impulse.subVectors(point, centre)).add(v);
+			if (support) {
+				this.surfaceVelocity.copy(support.angvel()).cross(this.impulse.subVectors(point, support.worldCom())).add(support.linvel());
+				this.velocity.sub(this.surfaceVelocity);
+			}
+			if (this.velocity.dot(normal) > 0.05)
 				continue;
-			const along = this.forward.dot(this.velocity), lateral = this.right.dot(this.velocity);
+			this.tangent.copy(this.forward).projectOnPlane(normal).normalize();
+			this.across.crossVectors(normal, this.tangent);
+			const along = this.tangent.dot(this.velocity), lateral = this.across.dot(this.velocity);
 			if (i === 2) {
 				if (Math.hypot(along, lateral) > 0.015) {
 					const delta = Math.atan2(lateral, along) - this.steering;
@@ -165,9 +180,10 @@ export class DrumDrive {
 			if (!driving)
 				continue;
 			const desired = this.speed + (i === 0 ? 1 : -1) * DRIVE.halfTrack * this.yaw;
-			this.impulse.copy(this.forward).multiplyScalar(13 * (desired - along)).addScaledVector(this.right, -19 * lateral)
+			this.impulse.copy(this.tangent).multiplyScalar(13 * (desired - along)).addScaledVector(this.across, -19 * lateral)
 				.clampLength(0, 2.5).multiplyScalar(this.body.mass() * STEP / 2);
-			this.body.applyImpulseAtPoint(this.impulse, this.point, true);
+			this.body.applyImpulseAtPoint(this.impulse, point, true);
+			support?.applyImpulseAtPoint(this.impulse.negate(), point, true);
 		}
 	}
 }

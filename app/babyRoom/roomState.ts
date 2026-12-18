@@ -1,4 +1,6 @@
+import * as THREE from "three";
 import {BACK} from "./chairDimensions";
+import {MAT, PANELS, matAnchor} from "./matDimensions";
 
 
 export const SAVE_INTERVAL = 3 * 60 * 1000;
@@ -51,6 +53,23 @@ const validBody = (b: BodyState) => b && vector(b.position, 3) && unit(b.rotatio
 	&& between(b.position[0], -2.1, 2.1) && between(b.position[1], -0.1, 2.8) && between(b.position[2], -1.85, 1.85)
 	&& vector(b.linear, 100) && vector(b.angular, 500) && typeof b.sleeping === "boolean";
 
+// Do not start the joint solver with a partially loaded chain or anchors
+// metres apart. A snapshot predating the mat has none of the four panels.
+const validMat = (bodies: RoomState["bodies"]) => {
+	const panels = PANELS.map(name => bodies[name]);
+	if (!panels.some(Boolean))
+		return true;
+	if (!panels.every(Boolean))
+		return false;
+	const anchor = (b: BodyState, i: number, right: boolean) => new THREE.Vector3().copy(matAnchor(i, right))
+		.applyQuaternion(new THREE.Quaternion().fromArray(b.rotation)).add(new THREE.Vector3().fromArray(b.position));
+	for (let i = 0; i < panels.length - 1; i++) {
+		if (anchor(panels[i], i, true).distanceTo(anchor(panels[i + 1], i, false)) > MAT.thickness)
+			return false;
+	}
+	return true;
+};
+
 export const readRoom = (): RoomState | null => {
 	try {
 		const text = localStorage.getItem(key);
@@ -58,7 +77,7 @@ export const readRoom = (): RoomState | null => {
 			return null;
 		const state: RoomState = JSON.parse(text);
 		const {bodies, drum, chair} = state;
-		if (!bodies?.["tiger-sofa"] || !bodies["kub-drum"] || !drum || !chair || !Object.values(bodies).every(validBody))
+		if (!bodies?.["tiger-sofa"] || !bodies["kub-drum"] || !drum || !chair || !Object.values(bodies).every(validBody) || !validMat(bodies))
 			return null;
 		const d = drum.drive;
 		if (typeof drum.powered !== "boolean" || !between(drum.lightPhase, -1, 4 * Math.PI)

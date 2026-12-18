@@ -1,6 +1,7 @@
 import {strict as assert} from "assert";
 import {readRoom, writeRoom, SAVE_INTERVAL, RoomState} from "../app/babyRoom/roomState";
 import {HangingToy} from "../app/babyRoom/rockerMotion";
+import {MAT, PANELS} from "../app/babyRoom/matDimensions";
 import * as THREE from "three";
 
 
@@ -38,6 +39,17 @@ try {
 	};
 	assert(writeRoom({...sample, bodies: shoes}));
 	assert.deepEqual(readRoom()?.bodies, shoes);
+	const leaves = {...sample.bodies};
+	for (const [i, name] of PANELS.entries())
+		leaves[name] = {...body, position: [MAT.pitch * i, MAT.thickness / 2, 0]};
+	assert(writeRoom({...sample, bodies: leaves}));
+	assert.deepEqual(readRoom()?.bodies, leaves);
+	leaves[PANELS[3]].position[0] += 0.5;
+	assert(writeRoom({...sample, bodies: leaves}));
+	assert.equal(readRoom(), null, "reject broken hinge anchors before running the solver");
+	delete leaves[PANELS[3]];
+	assert(writeRoom({...sample, bodies: leaves}));
+	assert.equal(readRoom(), null, "reject a partial chain");
 	raw = JSON.stringify({...sample, bodies: {...shoes, "left-slipper": {...body, position: [0, 100, 0]}}});
 	assert.equal(readRoom(), null);
 	const restored = new HangingToy(0.102, 1.45);

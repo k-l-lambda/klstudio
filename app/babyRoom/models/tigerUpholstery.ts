@@ -53,7 +53,7 @@ export interface SeatCover {
 	side: [number, number][];
 	edge: [number, number][];
 }
-const TURN = 16;
+const TURN = 37;
 const cover = ({side, edge, bottom}: SeatCover): Pattern => (ctx, relief) => {
 	// shift each point by `offset` to the purple side (right of the direction of travel)
 	const shifted = (pts: [number, number][], offset: number): [number, number][] => pts.map((p, i) => {
@@ -68,16 +68,17 @@ const cover = ({side, edge, bottom}: SeatCover): Pattern => (ctx, relief) => {
 		ctx.lineTo(last[0], last[1]);
 	};
 	const opening = (offset: number) => {
-		// the side seam starts on the bottom edge; meet the horizontal seam at the
-		// shifted lines' intersection and round the corner off over TURN mm each way
+		// A shallow bow across the front panel, then a broad turn tangent to
+		// the sloping arm seam. Keep the stitching on the same offset curve.
 		const pts = shifted(side, offset), y0 = bottom - offset;
 		const dx = pts[1][0] - pts[0][0], dy = pts[1][1] - pts[0][1], l = Math.hypot(dx, dy);
-		const x0 = pts[0][0] + (y0 - pts[0][1]) * dx / dy;
-		const rest = pts.filter(p => Math.hypot(p[0] - x0, p[1] - y0) > TURN + 1);
+		const y1 = y0 + 7, x1 = pts[0][0] + (y1 - pts[0][1]) * dx / dy;
+		const turn = TURN + offset, x = x1 - turn, y = y1 - turn * 0.1;
+		const rest = pts.filter(p => p[1] > y1 + turn * dy / l);
 		ctx.beginPath();
 		ctx.moveTo(-1, y0);
-		ctx.lineTo(x0 - TURN, y0);
-		ctx.quadraticCurveTo(x0, y0, x0 + TURN * dx / l, y0 + TURN * dy / l);
+		ctx.bezierCurveTo(25, y0, x - 25, y - 2.5, x, y);
+		ctx.quadraticCurveTo(x1, y1, x1 + turn * dx / l, y1 + turn * dy / l);
 		ctx.lineTo(rest[0][0], rest[0][1]);
 		smooth(rest);
 		ctx.lineTo(rest[rest.length - 1][0], 2000);
@@ -292,6 +293,33 @@ const faceLeather = () => {
 	return material;
 };
 
+// A 64 mm repeat of woven tape: two rows of stitches and a fine, interlocking
+// nylon coil. Only this narrow strip is cream; the bottom returns to leather.
+const zipper = () => {
+	const material = fabric(64, 9, (ctx, relief) => {
+		ctx.fillStyle = relief ? "#808080" : "#f3e8dc";
+		ctx.fillRect(0, 0, 64, 9);
+		for (const y of [1.3, 7.7]) {
+			ctx.beginPath();
+			ctx.moveTo(0, y);
+			ctx.lineTo(64, y);
+			stroke(ctx, relief ? "#666" : "#cfbdae", 0.7);
+			stroke(ctx, relief ? "#999" : "#fffaf2", 0.46, [2.5, 1.5]);
+		}
+		ctx.fillStyle = relief ? "#616161" : "#c4b4a5";
+		ctx.fillRect(0, 3.4, 64, 2.2);
+		for (let i = 0; i < 64; i++) {
+			ctx.fillStyle = relief ? "#aaa" : "#f3eadd";
+			ctx.fillRect(i + 0.08, i % 2 ? 3.35 : 3.92, 0.84, 1.73);
+		}
+	}, 256);
+	material.map.wrapS = material.bumpMap.wrapS = THREE.RepeatWrapping;
+	material.bumpScale = 0.00028;
+	material.roughness = 0.76;
+	material.clearcoat = 0;
+	return material;
+};
+
 export const upholstery = (armEdge: [number, number, number][], seatCover: SeatCover) => ({
 	seat: fabric(seatCover.width, seatCover.height, cover(seatCover), 2048),
 	face: faceLeather(),
@@ -316,5 +344,5 @@ export const upholstery = (armEdge: [number, number, number][], seatCover: SeatC
 		ctx.ellipse(68, 60, 60, 53, 0, 0, 2 * Math.PI);
 		stitches(ctx, relief);
 	}, 512),
-	foot: new THREE.MeshPhysicalMaterial({color: 0xf4ece5, ...leather}),
+	zipper: zipper(),
 });

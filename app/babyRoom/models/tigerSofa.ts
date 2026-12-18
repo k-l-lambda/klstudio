@@ -17,21 +17,21 @@ type Shade = (u: number, v: number, p: Point) => number;
 // Sections across the apron, seat and arm roll. On the real chair the orange
 // leather wraps continuously from the flat seat up the inside of each arm.
 const apron = (y: number, inset: number): Row => [
-	[0, y, 252 - inset], [66, y, 252 - inset], [100, y, 251 - inset], [116, y, 250 - inset], [128, y, 249 - inset],
-	[145, y, 248 - inset], [160, y, 246 - inset], [174, y, 243 - inset], [188, y, 239 - inset], [205, y, 233 - inset], [222 - inset * 0.6, y, 222 - inset],
+	[0, y, 231 - inset], [66, y, 230 - inset], [100, y, 227 - inset], [116, y, 226 - inset], [128, y, 225 - inset],
+	[145, y, 224 - inset], [160, y, 223 - inset], [174, y, 222 - inset], [188, y, 220 - inset], [209, y, 217 - inset], [229 - inset * 0.4, y, 207 - inset],
 ];
 
 const well = (z: number, y: number, h: number, sweep: number): Row => [
-	[0, y, z], [60, y, z], [92, y, z], [110, y + 5, z], [115, y + 26, z], [130, h - 63, z - 2],
-	[138, h - 31, z - 5], [149, h - 9, z - 10], [170, h + 3, z - 16], [204, h + 2, z - 22], [231, h - 15, z - sweep],
+	[0, y, z], [60, y, z], [92, y, z], [110, y + 5, z], [118, y + 26, z], [135, h - 63, z - 2],
+	[145, h - 31, z - 5], [156, h - 9, z - 10], [174, h + 3, z - 16], [202, h + 2, z - 22], [229, h - 11, z - sweep],
 ];
 
 const lower: Row[] = [
-	apron(9, 6), apron(16, 2), apron(86, 0), apron(139, 0),
-	[[0, 165, 252], [66, 165, 252], [100, 165, 251], [116, 165, 250], [129, 166, 249], [145, 170, 248], [160, 178, 246], [174, 188, 243], [189, 197, 238], [206, 202, 230], [222, 202, 220]],
-	[[0, 196, 249], [68, 196, 249], [103, 196, 248], [119, 197, 247], [127, 203, 244], [141, 216, 240], [152, 240, 236], [166, 257, 232], [184, 268, 226], [206, 270, 216], [224, 265, 204]],
-	[[0, 206, 218], [60, 206, 218], [92, 206, 218], [110, 210, 219], [116, 226, 220], [128, 259, 216], [135, 298, 207], [149, 316, 197], [175, 325, 189], [205, 323, 181], [229, 306, 165]],
-	well(154, 208, 340, 36), well(51, 207, 340, 31), well(-33, 205, 331, 30),
+	apron(17, 4), apron(24, 1), apron(86, 0), apron(139, 0),
+	[[0, 165, 231], [66, 165, 230], [100, 165, 227], [116, 165, 226], [129, 166, 225], [145, 170, 224], [160, 178, 223], [174, 188, 222], [189, 197, 220], [209, 202, 216], [228, 202, 206]],
+	[[0, 196, 228], [68, 196, 227], [103, 196, 224], [119, 197, 223], [134, 204, 222], [153, 216, 220], [168, 240, 217], [178, 257, 214], [189, 270, 211], [208, 270, 205], [227, 265, 193]],
+	[[0, 206, 197], [60, 206, 196], [92, 206, 194], [110, 210, 194], [125, 226, 194], [143, 259, 192], [151, 298, 185], [161, 316, 177], [179, 325, 171], [204, 323, 165], [227, 306, 151]],
+	well(137, 208, 340, 36), well(46, 207, 341, 31), well(-33, 205, 337, 30),
 	// Ease the arm into the curved lower edge of the fan, leaving a narrow reveal.
 	[[0, 199, -58], [64, 199, -59], [96, 199, -61], [112, 203, -63], [117, 222, -68], [133, 262, -80], [143, 286, -88], [154, 305, -94], [173, 325, -102], [201, 337, -110], [230, 328, -116]],
 ];
@@ -60,21 +60,21 @@ const back: Row[] = [
 	brow,
 	arch(-154, 0, -152), arch(-191, 2, -162), arch(-229, 23, -173),
 	[[0, 419, -246], [49, 418, -246], [92, 414, -245], [126, 406, -243], [153, 393, -239], [174, 374, -234], [190, 353, -229], [203, 330, -221], [214, 304, -213], [222, 280, -203], [228, 260, -193]],
-	rear(186, 0), rear(85, 0), rear(16, 2), rear(9, 6),
+	rear(186, 0), rear(85, 0), rear(24, 1), rear(17, 4),
 ];
 
 // Shared boundary controls (front, top, rear) of the side gusset. Split the
 // long side into horizontal courses so the bottom welt follows its footprint.
 const rim = lower.concat(back.slice(1));
 const course = (i: number, y: number, inset: number): Row => [
-	rim[i][10], [250 - inset, y, 197 - inset], [264 - inset, y, 152], [265 - inset, y, 93], [266 - inset, y, 12],
-	[265 - inset, y, -40], [261 - inset, y, -86], [255 - inset, y, -120], [249 - inset, y, -144],
+	rim[i][10], [249 - inset, y, 192 - inset], [256 - inset, y, 154], [258 - inset, y, 93], [259 - inset, y, 12],
+	[258 - inset, y, -40], [254 - inset, y, -86], [250 - inset, y, -120], [246 - inset, y, -144],
 	[242 - inset, y, -162 + inset], [236 - inset, y, -178 + inset], rim[21 - i][10],
 ];
 const side: Row[] = [
-	course(0, 9, 6), course(1, 16, 2), course(2, 86, 0), course(3, 154, 0),
-	[rim[4][10], [246, 230, 186], [259, 262, 140], [264, 277, 78], [264, 280, 5], [262, 279, -61],
-		[256, 279, -98], [251, 280, -121], [247, 280, -137], [242, 279, -153], [236, 273, -173], rim[17][10]],
+	course(0, 17, 4), course(1, 24, 1), course(2, 86, 0), course(3, 154, 0),
+	[rim[4][10], [247, 234, 181], [254, 267, 138], [256, 282, 78], [256, 289, 5], [254, 286, -61],
+		[252, 282, -98], [249, 282, -121], [246, 281, -137], [242, 279, -153], [236, 273, -173], rim[17][10]],
 	rim.slice(5, 17).map(r => r[10]),
 ];
 
@@ -131,8 +131,8 @@ const gusset: Sample = (u, v) => {
 // floor), on the mesh's own 1/8 grid. Distances on the leather stay true where
 // the arm turns, so seams and stitches keep their size there.
 const SEAT_GRID = 8;
-// the orange covers the apron down to this row (model y ≈ 124, ~40 % of the front)
-const APRON_V = 2.72;
+// The centre of the orange cover reaches y ≈ 120 mm before turning up to the arms.
+const APRON_V = 2.65;
 type PatternPoint = [number, number];
 interface SeatPattern {
 	at: (u: number, v: number) => PatternPoint;   // eslint-disable-line no-unused-vars
@@ -267,8 +267,8 @@ const seatShadow = (u: number, v: number, [, y]: Point) => {
 		* (1 - 0.65 * falloff((10 - v) / 0.85) * inWell(u)) * (1 - 0.12 * falloff((10 - u) / 0.2));
 };
 
-// The bottom band traces the actual three pattern edges, including their
-// slightly different corner radii. Its lower lip is rolled under the chair.
+// The zipper is sewn *between* two purple panels. Follow the actual apron,
+// side and back edges so neither the tape nor the bottom can clip the shell.
 const footprint = () => {
 	const points: THREE.Vector2[] = [];
 	for (let i = 0; i <= 248; i++) {
@@ -279,11 +279,50 @@ const footprint = () => {
 	return points.concat(points.slice(1, -1).reverse().map(p => new THREE.Vector2(-p.x, p.y)));
 };
 
-const foot = (points: THREE.Vector2[]): THREE.BufferGeometry => {
-	const outline = new THREE.Shape(points);
-	const geo = new THREE.ExtrudeGeometry(outline, {depth: 0.006, bevelThickness: 0.002, bevelSize: 0.001, bevelSegments: 4});
-	geo.rotateX(-Math.PI / 2);
-	geo.translate(0, 0.002, 0);
+// Section coordinates: inset and height in mm. The perimeter is in (x, -z),
+// counter-clockwise. A final flat ring shares its vertices with the bottom fan.
+const hem = (points: THREE.Vector2[], tape: boolean): THREE.BufferGeometry => {
+	const section = tape
+		? [[0.5, 8], [0, 9], [0, 11.5], [-0.5, 12.5], [0, 13.5], [0, 16], [0, 17]]
+		: [[12, 0], [8, 0], [4, 1.3], [1.5, 3.4], [0.4, 6], [0.5, 8]];
+	const n = points.length;
+	const lengths = [0];
+	for (let i = 0; i < n; i++)
+		lengths.push(lengths[i] + points[i].distanceTo(points[(i + 1) % n]));
+	const repeats = Math.round(lengths[n] / 0.064);
+	const positions: number[] = [], coords: number[] = [], indices: number[] = [], colors: number[] = [];
+	for (let i = 0; i <= n; i++) {
+		const p = points[i % n];
+		const tangent = points[(i + 1) % n].clone().sub(points[(i + n - 1) % n]).normalize();
+		for (const [j, [inset, y]] of section.entries()) {
+			const x = p.x - tangent.y * inset / 1000, z = -p.y - tangent.x * inset / 1000;
+			positions.push(x, y / 1000, z);
+			if (tape)
+				coords.push(repeats * lengths[i] / lengths[n], (y - 8) / 9);
+			else
+				coords.push(0.5 + x / 0.54, 0.5 + z / 0.54);
+			const ao = tape ? 0.88 : 0.84 + 0.16 * smooth(inset / 12);
+			colors.push(ao, ao, ao);
+			if (i && j) {
+				const k = i * section.length + j, prev = k - section.length;
+				indices.push(prev - 1, k - 1, k, prev - 1, k, prev);
+			}
+		}
+	}
+	if (!tape) {
+		const centre = positions.length / 3;
+		positions.push(0, 0, 0);
+		coords.push(0.5, 0.5);
+		colors.push(1, 1, 1);
+		for (let i = 0; i < n; i++)
+			indices.push(centre, (i + 1) * section.length, i * section.length);
+	}
+	const geo = new THREE.BufferGeometry();
+	geo.setIndex(indices);
+	geo.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+	geo.setAttribute("uv", new THREE.Float32BufferAttribute(coords, 2));
+	geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+	geo.computeVertexNormals();
 	return geo;
 };
 
@@ -371,7 +410,8 @@ export const createTigerSofa = (): THREE.Group => {
 		add("back", reverse, fabrics.back, s);
 	}
 	const outline = footprint();
-	add("foot", foot(outline), fabrics.foot);
+	add("zipper-tape", hem(outline, true), fabrics.zipper);
+	add("bottom-leather", hem(outline, false), fabrics.back);
 	group.add(contact(outline));
 	group.userData = {buildMs: Math.round(performance.now() - start)};
 	return group;

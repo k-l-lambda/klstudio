@@ -10,6 +10,8 @@ import type {RoomPhysics} from "./roomPhysics";
 import {RoomOcclusion} from "./roomOcclusion";
 import {BACK} from "./chairDimensions";
 import {MAT, PANELS} from "./matDimensions";
+import {DEFAULT_DESK, deskHeight, DeskSetting} from "./deskDimensions";
+import type {PeanutDesk} from "./models/peanutDesk";
 import type {RockingChair} from "./models/rockingChair";
 import type {KubDrum} from "./models/kubDrum";
 
@@ -29,6 +31,7 @@ export interface CameraPreset {
 
 export const CHAIR_POSITION: [number, number, number] = [0.67, 0, -0.86];
 export const SLIPPER_POSITION: [number, number, number] = [-0.78, 0, -0.55];
+export const DESK_POSITION: [number, number, number] = [1.17, 0, 0.32];
 export const MAT_POSITION: [number, number, number] = [-0.22, 0, 0.57];
 export const DRUM_POSITION: [number, number, number] = [MAT_POSITION[0] - MAT.pitch / 2, MAT.thickness, MAT_POSITION[2] - 0.27];
 
@@ -38,6 +41,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
 	{name: "play", label: "互动", position: [-0.19, 2.28, 2.46], target: [-0.37, 0.12, 0.07]},
 	// Model presets are relative to the current object origin, not its startup position.
+	{name: "peanut-desk", model: "peanut-desk", label: "花生桌", position: [-0.38, 0.8, 1.14], target: [0, 0.275, -0.02]},
 	{name: "mat", model: "mat", label: "游戏垫", position: [0.26, 1.25, 2.04], target: [0, 0.12, 0]},
 	{name: "sofa", model: "tiger-sofa", label: "沙发", position: [0.86, 0.68, 0.52], target: [0, 0.245, 0]},
 	{name: "rocking-chair", model: "rocking-chair", label: "摇椅", position: [0.91, 0.89, 1.54], target: [0, 0.383, -0.02]},
@@ -90,6 +94,7 @@ export class RoomScene {
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
+	desk: PeanutDesk | null = null;
 	chair: RockingChair | null = null;
 	private readonly pointer = new THREE.Raycaster();
 	private hovered: "chair-power" | "drum-power" | null = null;
@@ -171,7 +176,7 @@ export class RoomScene {
 
 		this.ao.apply(floorMat, "floor");
 		const floor = new THREE.Mesh(new THREE.PlaneGeometry(W, D), floorMat);
-		this.scene.onBeforeRender = () => this.ao.update(this.drum, this.models);
+		this.scene.onBeforeRender = () => this.ao.update(this.drum, this.models, this.desk);
 		floor.name = "floor";
 		floor.rotation.x = -Math.PI / 2;
 		floor.receiveShadow = true;
@@ -278,6 +283,11 @@ export class RoomScene {
 			const pad = object.getObjectByName("pu-cover") as THREE.Mesh;
 			this.ao.apply(pad.material as THREE.MeshStandardMaterial, "mat");
 		}
+		if (object.name === "peanut-desk") {
+			this.desk = object as PeanutDesk;
+			const surface = object.getObjectByName("writing-surface") as THREE.Mesh;
+			this.ao.apply(surface.material as THREE.MeshStandardMaterial, "desk");
+		}
 		if (object.name === "rocking-chair")
 			this.chair = object as RockingChair;
 		if (object.name === "kub-drum")
@@ -303,6 +313,8 @@ export class RoomScene {
 
 	removeModel (object: THREE.Object3D): void {
 		this.hoverPower(null);
+		if (object === this.desk)
+			this.desk = null;
 		if (object === this.chair)
 			this.chair = null;
 		if (object === this.drum)
@@ -453,7 +465,22 @@ export class RoomScene {
 	}
 
 
+	placeDrumOnDesk (): boolean {
+		return this.physics?.placeDrumOnDesk() ?? false;
+	}
+
+
+	adjustDesk (setting: DeskSetting): void {
+		if (!this.desk)
+			return;
+		this.desk.adjust(setting);
+		this.physics?.adjustDesk(deskHeight(this.desk.snapshot()));
+		this.requestRender();
+	}
+
+
 	resetModels (): void {
+		this.adjustDesk(DEFAULT_DESK);
 		this.chair?.pose();
 		this.chair?.setRecline(BACK.neutral);
 		this.setDrumPower(false);
@@ -467,9 +494,9 @@ export class RoomScene {
 		const p = CAMERA_PRESETS.find(c => c.name === name);
 		if (!p)
 			return;
-		const drum = name === "kub-drum", chair = name === "rocking-chair";
+		const drum = name === "kub-drum", chair = name === "rocking-chair", desk = name === "peanut-desk";
 		this.followDrum = drum && this.shell.visible;
-		this.camera.fov = chair ? 39 : drum ? 33 : name === "cock-slipper" ? 40 : 50;
+		this.camera.fov = chair ? 39 : drum ? 33 : name === "cock-slipper" || desk ? 40 : 50;
 		this.camera.updateProjectionMatrix();
 		this.camera.position.set(...p.position);
 		this.controls.target.set(...p.target);
@@ -499,6 +526,12 @@ export class RoomScene {
 						offset.setLength(Math.max(offset.length(), distance)).add(this.controls.target);
 					}
 				}
+				else if (desk && model) {
+					const front = new THREE.Vector3(0, 0, 1).applyQuaternion(model.quaternion);
+					const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(front.x, front.z));
+					this.camera.position.applyQuaternion(yaw).add(model.position);
+					this.controls.target.applyQuaternion(yaw).add(model.position);
+				}
 				else if (model) {
 					// Presets can run before the first render updates matrixWorld.
 					const shift = new THREE.Vector3(0, p.target[1], 0).applyQuaternion(model.quaternion).add(model.position);
@@ -513,7 +546,7 @@ export class RoomScene {
 		if (p.model || name === "play") {
 			// Leave room for the models on a portrait screen.
 			const target = this.controls.target;
-			const minAspect = name === "mat" ? 1.15 : name === "play" || name === "cock-slipper" ? 0.98 : drum ? 0.81 : 0.76;
+			const minAspect = name === "mat" ? 1.15 : desk ? 1.1 : name === "play" || name === "cock-slipper" ? 0.98 : drum ? 0.81 : 0.76;
 			this.camera.position.sub(target).multiplyScalar(Math.max(1, minAspect / this.camera.aspect)).add(target);
 		}
 		this.controls.update();

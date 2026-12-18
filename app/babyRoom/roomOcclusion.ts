@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {CASTER, DRIVE, LIFT} from "./drumWheels";
 import {MAT, PANELS} from "./matDimensions";
+import type {PeanutDesk} from "./models/peanutDesk";
 
 // Model-space occluding spheres in metres. The broad shell, shoes, three
 // tyres and front of the instrument all contribute at different heights.
@@ -18,6 +19,18 @@ const occlusion = `
 	varying vec3 floorPosition;
 	varying vec3 receiverNormal;
 	uniform vec4 blockers[${spheres.length}];
+	uniform vec3 deskFeet[4];
+	float deskVisibility() {
+		vec3 n = normalize(receiverNormal);
+		float visibility = 1.0;
+		for (int i = 0; i < 4; ++i) {
+			vec3 v = deskFeet[i] - floorPosition;
+			float d2 = max(dot(v, v), 0.0009);
+			float cosine = clamp(dot(n, v) * inversesqrt(d2), 0.0, 1.0);
+			visibility *= 1.0 - 0.00081 * cosine / d2;
+		}
+		return visibility;
+	}
 	float drumVisibility() {
 		vec3 offset = blockers[0].xyz - floorPosition;
 		if (dot(offset, offset) > 0.25) return 1.0;
@@ -55,8 +68,15 @@ export class RoomOcclusion {
 	private readonly leafInverse = PANELS.map(() => new THREE.Matrix4());
 	private readonly blockers = spheres.map(() => new THREE.Vector4(0, 2, 0, 0));
 	private readonly centre = new THREE.Vector3();
+	private readonly deskFeet = Array.from({length: 4}, () => new THREE.Vector3());
 
-	update (drum: THREE.Object3D | null, models: THREE.Group): void {
+	update (drum: THREE.Object3D | null, models: THREE.Group, desk: PeanutDesk | null): void {
+		for (const [i, foot] of this.deskFeet.entries()) {
+			if (desk)
+				foot.set(0, 30, 0).applyMatrix4(desk.supports[i].matrixWorld);
+			else
+				foot.set(0, -5, 0);
+		}
 		const children = models.children[0]?.name === "mat" ? models.children[0].children : models.children;
 		for (const [i, name] of PANELS.entries()) {
 			const leaf = children.find(o => o.name === name);
@@ -75,28 +95,31 @@ export class RoomOcclusion {
 		}
 	}
 
-	apply (material: THREE.MeshStandardMaterial | THREE.ShadowMaterial, receiver: "floor" | "studio" | "mat"): void {
+	apply (material: THREE.MeshStandardMaterial | THREE.ShadowMaterial, receiver: "floor" | "studio" | "mat" | "desk"): void {
+		const floor = receiver === "floor" || receiver === "studio";
 		material.customProgramCacheKey = () => `room-ao-${receiver}`;
 		material.onBeforeCompile = shader => {
-			if (receiver !== "mat")
+			if (floor)
 				shader.uniforms.leafInverse = {value: this.leafInverse};
+			shader.uniforms.deskFeet = {value: this.deskFeet};
 			shader.uniforms.blockers = {value: this.blockers};
 			shader.vertexShader = "varying vec3 floorPosition;\nvarying vec3 receiverNormal;\n" + shader.vertexShader.replace("#include <project_vertex>", `
 				#include <project_vertex>
 				floorPosition = (modelMatrix * vec4(transformed, 1.0)).xyz;
 				receiverNormal = mat3(modelMatrix) * normal;
 			`);
-			shader.fragmentShader = occlusion + (receiver === "mat" ? "" : matShadow) + shader.fragmentShader;
+			shader.fragmentShader = occlusion + (floor ? matShadow : "") + shader.fragmentShader;
+			const visibility = "drumVisibility()" + (receiver === "desk" ? "" : " * deskVisibility()") + (floor ? " * matVisibility()" : "");
 			if (receiver === "studio") {
 				shader.fragmentShader = shader.fragmentShader.replace("#include <tonemapping_fragment>", `
-					gl_FragColor.a += (1.0 - gl_FragColor.a) * 0.65 * (1.0 - drumVisibility() * matVisibility());
+					gl_FragColor.a += (1.0 - gl_FragColor.a) * 0.65 * (1.0 - ${visibility});
 					#include <tonemapping_fragment>
 				`);
 			}
 			else {
 				shader.fragmentShader = shader.fragmentShader.replace("#include <aomap_fragment>", `
 					#include <aomap_fragment>
-					float visibility = drumVisibility()${receiver === "floor" ? " * matVisibility()" : ""};
+					float visibility = ${visibility};
 					reflectedLight.indirectDiffuse *= visibility;
 					reflectedLight.indirectSpecular *= visibility;
 				`);

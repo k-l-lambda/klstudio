@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import type {RigidBody, World} from "@dimforge/rapier3d-compat";
-import {STEP} from "./roomBodies";
+import {isDeskTop, STEP} from "./roomBodies";
 import {DRIVE, CASTER} from "./drumWheels";
 import type {DriveState} from "./roomState";
 
@@ -16,6 +16,7 @@ const approach = (v: number, goal: number, rate: number) =>
 	v + THREE.MathUtils.clamp(goal - v, -rate * STEP, rate * STEP);
 
 export class DrumDrive {
+	private contactsPending = false;
 	private phase = 0;
 	private elapsed = 0;
 	private avoid = 0;
@@ -61,6 +62,8 @@ export class DrumDrive {
 	}
 
 	reset (): void {
+		// After a reset or placement, old manifolds can be metres away.
+		this.contactsPending = true;
 		this.phase = this.elapsed = this.avoid = this.speed = this.yaw = 0;
 		this.steering = 0;
 		this.spin.fill(0);
@@ -78,8 +81,13 @@ export class DrumDrive {
 		let load = 0;
 		this.world.contactPairsWith(wheel, other => {
 			const support = other.parent();
-			if (support && support.userData !== "play-mat")
-				return;
+			if (support && support.userData !== "play-mat") {
+				if (!isDeskTop(other))
+					return;
+				const q = support.rotation();
+				if (1 - 2 * (q.x ** 2 + q.z ** 2) < 0.85)
+					return;
+			}
 			this.world.contactPair(wheel, other, (m, flipped) => {
 				const sign = flipped ? 1 : -1, n = m.normal();
 				if (n.y * sign < 0.85 || !m.numContacts() || !m.numSolverContacts() || m.contactImpulse(0) <= load)
@@ -134,6 +142,10 @@ export class DrumDrive {
 	}
 
 	step (powered: boolean, held: boolean): void {
+		if (this.contactsPending) {
+			this.contactsPending = false;
+			return;
+		}
 		if (this.body.isSleeping())
 			return;
 		const rotation = this.body.rotation();

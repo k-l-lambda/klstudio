@@ -1,7 +1,8 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
-import {createBody, createChairBodies, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP} from "./roomBodies";
+import {createBody, createChairBodies, createDeskBody, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP} from "./roomBodies";
+import {deskHeight} from "./deskDimensions";
 import {PANELS} from "./matDimensions";
 import {DrumDrive} from "./drumDrive";
 import type {KubDrum} from "./models/kubDrum";
@@ -40,6 +41,7 @@ export class RoomPhysics {
 	private readonly impulse = new THREE.Vector3();
 	private grab: Grab | null = null;
 	private drum: {object: KubDrum, body: RAPIER.RigidBody, drive: DrumDrive} | null = null;
+	private desk: ReturnType<typeof createDeskBody> | null = null;
 	private chair: ReturnType<typeof createChairBodies> | null = null;
 	private readonly hingeAxis = new THREE.Vector3(1, 0, 0);
 	private readonly hingeRotation = new THREE.Quaternion();
@@ -68,6 +70,10 @@ export class RoomPhysics {
 			if (index >= 0) {
 				body = createPanelBody(this.world, position, quaternion);
 				panels[index] = body;
+			}
+			else if (object === room.desk) {
+				this.desk = createDeskBody(this.world, position, quaternion, deskHeight(room.desk.snapshot()));
+				body = this.desk.body;
 			}
 			else if (object.name === "left-slipper" || object.name === "right-slipper")
 				body = createSlipperBody(this.world, position, quaternion);
@@ -109,7 +115,7 @@ export class RoomPhysics {
 			return;
 		this.cast(e);
 		const hit = this.ray.intersectObjects(this.items.map(i => i.object), true)
-			.find(h => h.object.name !== "contact-shadow");
+			.find(h => h.object.visible && h.object.name !== "contact-shadow");
 		if (!hit)
 			return;
 		let root = hit.object;
@@ -169,6 +175,49 @@ export class RoomPhysics {
 			this.drum?.body.wakeUp();
 	}
 
+	adjustDesk (height: number): void {
+		if (!this.desk || height === this.desk.height)
+			return;
+		// When a whole extension is inserted in one step, carry the drum
+		// with the surface rather than teleporting the plate through its wheels.
+		const desk = this.desk.body, drum = this.drum?.body;
+		if (drum && !this.grab) {
+			const q = new THREE.Quaternion().copy(desk.rotation());
+			const local = this.point.copy(drum.translation()).sub(desk.translation()).applyQuaternion(q.clone().invert());
+			if (Math.abs(local.y - this.desk.height) < 0.005 && Math.abs(local.x) < 0.4 && Math.abs(local.z) < 0.3) {
+				local.y += height - this.desk.height;
+				drum.setTranslation(local.applyQuaternion(q).add(desk.translation()), true);
+			}
+		}
+		this.desk.adjust(height);
+		desk.wakeUp();
+	}
+
+	placeDrumOnDesk (): boolean {
+		if (!this.desk || !this.drum || this.grab)
+			return false;
+		const {body, drive} = this.drum, desk = this.desk.body;
+		const q = new THREE.Quaternion().copy(desk.rotation());
+		if (1 - 2 * (q.x ** 2 + q.z ** 2) < 0.995)
+			return false;
+		// Start on the right lobe, facing along the long axis with the keys
+		// toward the user. Drop a few millimetres to load the tyres.
+		const start = new THREE.Vector3(0.255, this.desk.height + 0.004, -0.025).applyQuaternion(q).add(desk.translation());
+		const centre = new THREE.Vector3(0, 0.12, 0).applyQuaternion(q).add(start);
+		q.multiply(new THREE.Quaternion().setFromAxisAngle(UP, -Math.PI / 2));
+		this.world.updateSceneQueries();
+		if (this.world.intersectionWithShape(centre, q, new RAPIER.Cuboid(0.115, 0.119, 0.122), undefined, undefined, undefined, body))
+			return false;
+		body.setTranslation(start, true);
+		body.setRotation(q, true);
+		body.setLinvel(ZERO, true);
+		body.setAngvel(ZERO, true);
+		drive.reset();
+		this.syncModels();
+		this.room.requestRender();
+		return true;
+	}
+
 	snapshot (): RoomState | null {
 		if (!this.drum || !this.room.chair)
 			return null;
@@ -181,7 +230,7 @@ export class RoomPhysics {
 			};
 		}
 		const {object, drive} = this.drum;
-		return {bodies, chair: this.room.chair.snapshot(), drum: {
+		return {bodies, desk: this.room.desk?.snapshot(), chair: this.room.chair.snapshot(), drum: {
 			powered: object.powered, lightPhase: object.lightPhase, drive: drive.snapshot(),
 		}};
 	}
@@ -285,6 +334,8 @@ export class RoomPhysics {
 		const [item] = this.items.splice(index, 1);
 		if (this.grab?.item === item)
 			this.release();
+		if (item.body === this.desk?.body)
+			this.desk = null;
 		if (this.drum?.object === object)
 			this.drum = null;
 		this.world.removeRigidBody(item.body);

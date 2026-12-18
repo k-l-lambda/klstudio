@@ -32,7 +32,14 @@ try {
 	assert.equal(readRoom(), null);
 	assert(writeRoom(sample));
 	const saved = readRoom();
-	assert.deepEqual(saved, sample, "snapshots without slippers remain usable");
+	assert.deepEqual(saved, sample, "snapshots without slippers or a desk remain usable");
+	const withDesk = {...sample, desk: {extended: false, notch: 0}, bodies: {...sample.bodies, "peanut-desk": body}};
+	assert(writeRoom(withDesk));
+	assert.deepEqual(readRoom(), withDesk);
+	for (const notch of [-1, 0.7, 11]) {
+		raw = JSON.stringify({...withDesk, desk: {extended: true, notch}});
+		assert.equal(readRoom(), null);
+	}
 	const shoes = {...sample.bodies,
 		"left-slipper": {...body, position: [-0.75, 0, 0.18], sleeping: true},
 		"right-slipper": {...body, position: [0.51, 0.27, 0.3]},

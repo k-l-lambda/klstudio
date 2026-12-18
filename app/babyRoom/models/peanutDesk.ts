@@ -175,7 +175,7 @@ const makeLeg = () => {
 export class PeanutDesk extends THREE.Group {
 	declare name: string;
 	private readonly board = new THREE.Group();
-	readonly supports: THREE.Group[] = [];
+	private readonly supports: THREE.Group[] = [];
 	private setting = {...DEFAULT_DESK};
 
 	constructor () {
@@ -213,6 +213,10 @@ export class PeanutDesk extends THREE.Group {
 			pin.position.y = lockHeight(setting.notch);
 			pin.scale.z = (59 - (pin.position.y - 22) * 0.046) / 57;
 		}
+	}
+
+	get height (): number {
+		return deskHeight(this.setting);
 	}
 
 	snapshot (): DeskSetting {

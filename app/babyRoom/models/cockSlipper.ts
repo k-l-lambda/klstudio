@@ -84,7 +84,7 @@ const sole = () => {
 		profile.forEach(([y, scale], j) => {
 			const v = p.clone().multiplyScalar(scale);
 			v.y = y + lift * Math.max(0, (scale - 0.79) / 0.24);
-			g.vertex(i, j, v, i / n, y / 15, 0.6 + 0.4 * Math.min(1, y / 6));
+			g.vertex(i, j, v, i / n, y / 15, 1);
 		});
 	}
 	const material = mat("#fff0d6", 0.54);
@@ -244,31 +244,12 @@ export const createCockSlipper = (): THREE.Group => {
 	patch(left, skin, badge, false, -1);
 	patch(right, skin, badge, false, 1);
 
-	// The two shoes share a texture, but each footprint follows its own sole.
-	const canvas = document.createElement("canvas");
-	canvas.width = canvas.height = 256;
-	const ctx = canvas.getContext("2d")!;
-	ctx.fillStyle = "white";
-	ctx.shadowColor = "#ffffffbb";
-	ctx.shadowBlur = 13;
-	ctx.beginPath();
-	for (const p of outline.getPoints(80))
-		ctx.lineTo(128 + 0.97 * p.x, 128 + 0.94 * p.z);
-	ctx.closePath();
-	ctx.fill();
-	const shadow = new THREE.MeshBasicMaterial({map: new THREE.CanvasTexture(canvas), color: 0x1e1411,
-		transparent: true, opacity: 0.72, depthWrite: false, toneMapped: false});
-	const plane = new THREE.PlaneGeometry(0.256, 0.256);
 	for (const upper of [left, right]) {
 		// The physics root stays in metres and is never mirrored.
 		const shoe = new THREE.Group();
 		shoe.name = upper === left ? "left-slipper" : "right-slipper";
 		shoe.position.x = upper === left ? -0.044 : 0.044;
 		shoe.add(upper);
-		const footprint = part(shoe, "contact-shadow", plane, shadow);
-		footprint.rotation.x = -Math.PI / 2;
-		footprint.position.y = 0.0003;
-		footprint.renderOrder = 1;
 		root.add(shoe);
 	}
 	return root;

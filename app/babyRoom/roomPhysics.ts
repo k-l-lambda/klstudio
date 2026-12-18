@@ -2,9 +2,9 @@ import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
 import {createBody, createChairBodies, createDeskBody, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP} from "./roomBodies";
-import {deskHeight} from "./deskDimensions";
 import {PANELS} from "./matDimensions";
 import {DrumDrive} from "./drumDrive";
+import {EarCloth} from "./sofaEars";
 import type {KubDrum} from "./models/kubDrum";
 import type {RoomState} from "./roomState";
 
@@ -19,11 +19,11 @@ interface Item {
 	body: RAPIER.RigidBody;
 	start: THREE.Vector3;
 	orientation: THREE.Quaternion;
-	shadow?: THREE.Object3D;
 }
 
 interface Grab {
 	item: Item;
+	ear?: EarCloth;
 	local: THREE.Vector3;
 	target: THREE.Vector3;
 	plane: THREE.Plane;
@@ -35,11 +35,11 @@ export class RoomPhysics {
 	private readonly items: Item[] = [];
 	private readonly canvas: HTMLCanvasElement;
 	private readonly ray = new THREE.Raycaster();
-	private readonly flatShadow = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), -Math.PI / 2);
 	private readonly point = new THREE.Vector3();
 	private readonly velocity = new THREE.Vector3();
 	private readonly impulse = new THREE.Vector3();
 	private grab: Grab | null = null;
+	private sofa: {body: RAPIER.RigidBody, ears: EarCloth[]} | null = null;
 	private drum: {object: KubDrum, body: RAPIER.RigidBody, drive: DrumDrive} | null = null;
 	private desk: ReturnType<typeof createDeskBody> | null = null;
 	private chair: ReturnType<typeof createChairBodies> | null = null;
@@ -72,7 +72,7 @@ export class RoomPhysics {
 				panels[index] = body;
 			}
 			else if (object === room.desk) {
-				this.desk = createDeskBody(this.world, position, quaternion, deskHeight(room.desk.snapshot()));
+				this.desk = createDeskBody(this.world, position, quaternion, room.desk.height);
 				body = this.desk.body;
 			}
 			else if (object.name === "left-slipper" || object.name === "right-slipper")
@@ -81,6 +81,8 @@ export class RoomPhysics {
 				body = createBody(this.world, object.name === "tiger-sofa", position, quaternion);
 			else
 				continue;
+			if (object.name === "tiger-sofa")
+				this.sofa = {body, ears: object.children.filter(o => o.name === "ear").map(o => new EarCloth(o))};
 			if (object.name === "kub-drum")
 				this.drum = {object: object as KubDrum, body, drive: new DrumDrive(this.world, body)};
 			const pose = saved?.bodies[object.name];
@@ -89,7 +91,7 @@ export class RoomPhysics {
 				body.setAngvel(new THREE.Vector3().fromArray(pose.angular), true);
 			}
 			const initial = defaults.get(object) ?? {start: position.clone(), orientation: quaternion.clone()};
-			this.items.push({object, body, ...initial, shadow: object.getObjectByName("contact-shadow")});
+			this.items.push({object, body, ...initial});
 		}
 		linkPanels(this.world, panels);
 		if (saved) {
@@ -115,7 +117,7 @@ export class RoomPhysics {
 			return;
 		this.cast(e);
 		const hit = this.ray.intersectObjects(this.items.map(i => i.object), true)
-			.find(h => h.object.visible && h.object.name !== "contact-shadow");
+			.find(h => h.object.visible);
 		if (!hit)
 			return;
 		let root = hit.object;
@@ -130,8 +132,11 @@ export class RoomPhysics {
 		// A plane parallel to the screen lets a side view lift an object, and
 		// a top view move it over the floor without a near-parallel ray.
 		const normal = this.room.camera.getWorldDirection(new THREE.Vector3());
+		const local = root.worldToLocal(hit.point.clone());
+		const ear = this.sofa?.ears.find(e => e.mesh === hit.object);
+		ear?.hold(local);
 		this.grab = {
-			pointer: e.pointerId, item, local: root.worldToLocal(hit.point.clone()), target: hit.point,
+			pointer: e.pointerId, item, ear, local, target: hit.point,
 			plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, hit.point),
 		};
 		this.room.requestRender();
@@ -153,6 +158,7 @@ export class RoomPhysics {
 		if (!this.grab)
 			return;
 		const {pointer} = this.grab;
+		this.grab.ear?.release();
 		this.grab = null;
 		if (this.canvas.hasPointerCapture(pointer))
 			this.canvas.releasePointerCapture(pointer);
@@ -249,7 +255,8 @@ export class RoomPhysics {
 		const seat = this.room.chair?.pivot;
 		const angle = this.room.chair?.backAngle;
 		const swing = !!this.chair && seat && (seat.rotation.x !== this.lastAngle || angle !== this.lastRecline);
-		if (!swing && !this.grab && this.items.every(i => i.body.isSleeping()))
+		const rigid = swing || (this.grab && !this.grab.ear) || this.items.some(i => !i.body.isSleeping());
+		if (!rigid && !this.sofa?.ears.some(e => e.active))
 			return false;
 		this.remainder += this.previous ? Math.min((now - this.previous) / 1000, 8 * STEP) : STEP;
 		const steps = Math.floor(this.remainder / STEP);
@@ -263,47 +270,40 @@ export class RoomPhysics {
 				this.hingeRotation.setFromAxisAngle(this.hingeAxis, this.lastAngle).premultiply(seat.parent.quaternion);
 				this.chair.pivot.setNextKinematicRotation(this.hingeRotation);
 			}
-			if (this.grab)
-				this.pull(this.grab);
-			if (this.drum)
-				this.drum.drive.step(this.drum.object.powered, this.grab?.item.body === this.drum.body);
-			this.world.step();
+			if (rigid) {
+				if (this.grab && !this.grab.ear)
+					this.pull(this.grab);
+				if (this.drum)
+					this.drum.drive.step(this.drum.object.powered, this.grab?.item.body === this.drum.body);
+				this.world.step();
+			}
+			if (this.sofa) {
+				for (const ear of this.sofa.ears)
+					ear.step(STEP, this.sofa.body, ear === this.grab?.ear ? this.grab.target : undefined);
+			}
 			this.remainder -= STEP;
 		}
-		this.syncModels();
-		const active = swing || !!this.grab || this.items.some(i => !i.body.isSleeping());
+		if (rigid)
+			this.syncModels();
+		this.sofa?.ears.forEach(ear => ear.render());
+		const active = swing || !!this.grab || this.items.some(i => !i.body.isSleeping()) || !!this.sofa?.ears.some(e => e.active);
 		this.previous = active ? now : 0;
 		return active;
 	}
 
 	private syncModels (): void {
-		for (const {object, body, shadow} of this.items) {
+		for (const {object, body} of this.items) {
 			object.position.copy(body.translation());
 			object.quaternion.copy(body.rotation());
-			// The baked footprint must not tilt with a tumbling toy or float in air.
-			if (shadow) {
-				shadow.visible = Math.abs(object.position.y) < 0.004 && this.point.copy(UP).applyQuaternion(object.quaternion).y > 0.999;
-				if (shadow.visible) {
-					// Compensate for the solver's millimetre-scale resting penetration.
-					shadow.position.y = (0.0003 - object.position.y) / shadow.parent.scale.y;
-					this.point.copy(UP).applyQuaternion(shadow.quaternion.copy(object.quaternion).invert());
-					shadow.quaternion.setFromUnitVectors(UP, this.point).multiply(this.flatShadow);
-				}
-			}
 		}
 		this.syncWheels();
 	}
 
 	reset (): void {
 		this.release();
-		for (const {object, body, start, orientation, shadow} of this.items) {
+		for (const {object, body, start, orientation} of this.items) {
 			object.position.copy(start);
 			object.quaternion.copy(orientation);
-			if (shadow) {
-				shadow.visible = true;
-				shadow.position.y = 0.0003 / shadow.parent.scale.y;
-				shadow.quaternion.copy(this.flatShadow);
-			}
 			body.setTranslation(start, false);
 			body.setRotation(orientation, false);
 			body.setLinvel(ZERO, false);
@@ -316,6 +316,7 @@ export class RoomPhysics {
 			this.chair.recline(this.lastRecline);
 			this.chair.pivot.setRotation(this.room.chair.pivot.parent.quaternion, true);
 		}
+		this.sofa?.ears.forEach(ear => ear.reset());
 		this.drum?.drive.reset();
 		this.syncWheels();
 		this.previous = this.remainder = 0;
@@ -334,6 +335,8 @@ export class RoomPhysics {
 		const [item] = this.items.splice(index, 1);
 		if (this.grab?.item === item)
 			this.release();
+		if (item.body === this.sofa?.body)
+			this.sofa = null;
 		if (item.body === this.desk?.body)
 			this.desk = null;
 		if (this.drum?.object === object)

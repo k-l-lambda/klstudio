@@ -43,7 +43,8 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	// Model presets are relative to the current object origin, not its startup position.
 	{name: "peanut-desk", model: "peanut-desk", label: "花生桌", position: [-0.38, 0.8, 1.14], target: [0, 0.275, -0.02]},
 	{name: "mat", model: "mat", label: "游戏垫", position: [0.26, 1.25, 2.04], target: [0, 0.12, 0]},
-	{name: "sofa", model: "tiger-sofa", label: "沙发", position: [0.86, 0.68, 0.52], target: [0, 0.245, 0]},
+	// Leave headroom to lift the whole sofa by an ear in the furnished room.
+	{name: "sofa", model: "tiger-sofa", label: "沙发", position: [1.04, 0.81, 0.63], target: [0, 0.31, 0]},
 	{name: "rocking-chair", model: "rocking-chair", label: "摇椅", position: [0.91, 0.89, 1.54], target: [0, 0.383, -0.02]},
 	{name: "cock-slipper", model: "cock-slipper", label: "小鸡拖鞋", position: [0.316, 0.152, 0.161], target: [0, 0.032, 0]},
 	{name: "kub-drum", model: "kub-drum", label: "乐手鼓", position: [0.26, 0.293, 0.46], target: [-0.011, 0.077, 0.006]},
@@ -533,8 +534,10 @@ export class RoomScene {
 					this.controls.target.add(shift);
 				}
 			}
-			else if (name === "sofa")
+			else if (name === "sofa") {
 				this.camera.position.set(0.46, 0.68, 0.93);
+				this.controls.target.y = 0.245;
+			}
 		}
 		if (p.model || name === "play") {
 			// Leave room for the models on a portrait screen.

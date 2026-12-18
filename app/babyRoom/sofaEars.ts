@@ -75,7 +75,12 @@ export class EarCloth {
 	private readonly lastVelocity = new THREE.Vector3();
 	private readonly inverse = new THREE.Quaternion();
 	private readonly grab = new THREE.Vector3();
+	private readonly view = new THREE.Vector3();
 	private readonly offset = new THREE.Vector3();
+	private span = 0;
+	private tilt = 0;
+	private load = 0;
+	private tautTime = 0;
 	private grip = -1;
 	private dirty = false;
 	active = true;
@@ -88,7 +93,7 @@ export class EarCloth {
 	}
 
 	reset (): void {
-		this.grip = -1;
+		this.release();
 		this.lastVelocity.set(0, 0, 0);
 		for (let i = cols; i < pattern.length; ++i) {
 			this.points[i].copy(pattern[i]);
@@ -110,16 +115,33 @@ export class EarCloth {
 			}
 		}
 		this.offset.sub(this.points[this.grip]);
+		// A tip has more room to fold than a point near the sewn edge.
+		const rest = pattern[this.grip], root = pattern[this.grip % cols];
+		this.span = rest.distanceTo(root);
+		this.tilt = Math.asin((rest.z - root.z) / this.span);
+		this.load = this.tautTime = 0;
 		this.active = true;
+	}
+
+	// Return the displaced contact in sofa coordinates. The rigid grab
+	// spring should pull only across the gap the flap hasn't taken up.
+	gripPoint (out: THREE.Vector3): void {
+		out.copy(this.points[this.grip]).add(this.offset);
+		out.x *= this.mesh.scale.x;
+	}
+
+	get tension (): number {
+		return this.load;
 	}
 
 	release (): void {
 		this.grip = -1;
+		this.load = this.tautTime = 0;
 	}
 
 	// Subtract the acceleration of the sewn edge, including the contribution
 	// of sofa rotation. The stiff seam carries most of the in-plane load.
-	step (dt: number, body: RigidBody, target?: THREE.Vector3): void {
+	step (dt: number, body: RigidBody, target?: THREE.Vector3, view?: THREE.Vector3): void {
 		if (!this.active && body.isSleeping())
 			return;
 		const sign = this.mesh.scale.x, rotation = body.rotation(), origin = body.translation();
@@ -136,29 +158,72 @@ export class EarCloth {
 		// links stable without increasing Rapier's global iteration count.
 		const h = dt / 2;
 		this.force.clampLength(0, 24).multiplyScalar(h * h);
-		if (target) {
+		if (target && this.grip >= 0) {
+			this.view.set(0, 0, 0);
+			if (view) {
+				this.view.copy(view).applyQuaternion(this.inverse);
+				this.view.x *= sign;
+			}
+			const rest = pattern[this.grip];
 			this.grab.subVectors(target, origin).applyQuaternion(this.inverse);
 			this.grab.x *= sign;
-			this.grab.sub(this.offset);
+			this.grab.sub(this.offset).sub(rest);
+			this.aim(dt);
 		}
 		this.integrate(h);
 		this.integrate(h);
 	}
 
+	private bendOffset (angle: number): THREE.Vector3 {
+		const along = this.span * (Math.cos(this.tilt + angle) - Math.cos(this.tilt));
+		return this.temp.set(sin * along, cos * along, this.span * (Math.sin(this.tilt + angle) - Math.sin(this.tilt)));
+	}
+
+	// Find the closest reachable bend in the screen plane. The point can
+	// travel in depth, but not stretch radially away from the sewn edge.
+	private aim (dt: number): void {
+		const rest = pattern[this.grip], distance = this.grab.length();
+		let best = Infinity, turn = 0;
+		// Search both ways around the seam, then refine to avoid visible steps.
+		for (const step of [0.14, 0.02, 0.003]) {
+			const centre = turn;
+			for (let i = -6; i <= 6; i++) {
+				const angle = THREE.MathUtils.clamp(centre + i * step, -0.84, 0.84);
+				const d = this.bendOffset(angle).sub(this.grab);
+				const error = d.lengthSq() - 0.98 * d.dot(this.view) ** 2;
+				if (error < best) {
+					best = error;
+					turn = angle;
+				}
+			}
+		}
+		this.grab.copy(this.bendOffset(turn)).add(rest);
+		// A quick flick must bend the ear first. Close to the seam the pinned
+		// neighbours can stop it short of the ideal arc. In that case allow
+		// transfer after 100 ms of sustained overtravel, never on a light tug.
+		const demand = THREE.MathUtils.smoothstep(distance / this.span, 0.48, 0.69);
+		this.tautTime = demand > 0 ? this.tautTime + dt : 0;
+		const bent = this.points[this.grip].distanceTo(rest);
+		const ready = bent + 0.001 >= 0.72 * this.grab.distanceTo(rest);
+		if (this.load > 0 || ready || this.tautTime >= 0.1)
+			this.load = THREE.MathUtils.clamp(demand, this.load - dt * 10, this.load + dt * 16);
+	}
+
 	private integrate (dt: number): void {
 		const p = this.points, decay = Math.exp(-13 * dt);
-		if (this.grip >= 0) {
+		const held = this.grip >= 0;
+		const recovery = (held ? 210 : 780) * dt * dt;
+		if (held) {
 			this.temp.subVectors(this.grab, p[this.grip]);
-			this.temp.x *= 0.25;
-			this.temp.y *= 0.25;
-			this.temp.clampLength(0, 0.03);
+			this.temp.multiplyScalar(0.21).addScaledVector(this.previous[this.grip], 0.36)
+				.addScaledVector(p[this.grip], -0.36).clampLength(0, 0.00055);
 		}
 		for (let i = cols; i < p.length; ++i) {
 			const d = this.delta[i].subVectors(p[i], this.previous[i]).multiplyScalar(decay).add(this.force);
 			// Restore the open silhouette, not a stretched pointer target.
-			d.addScaledVector(pattern[i], 780 * dt * dt).addScaledVector(p[i], -780 * dt * dt);
-			if (this.grip >= 0)
-				d.addScaledVector(this.temp, 0.021 * Math.exp(-pattern[i].distanceToSquared(pattern[this.grip]) / 0.00064));
+			d.addScaledVector(pattern[i], recovery).addScaledVector(p[i], -recovery);
+			if (held)
+				d.addScaledVector(this.temp, Math.exp(-pattern[i].distanceToSquared(pattern[this.grip]) / 0.00046));
 		}
 		for (let i = cols; i < p.length; ++i) {
 			if (i + cols < p.length)
@@ -173,12 +238,16 @@ export class EarCloth {
 		// Project lengths and shear after the soft forces. Row zero has no
 		// inverse mass. Alternate sweep order to avoid bias towards one edge.
 		// Spend extra sweeps only when pulled or accelerated beyond 1 g.
-		const passes = this.grip >= 0 || this.force.lengthSq() > (10 * dt * dt) ** 2 ? 64 : 18;
+		let passes = held || this.force.lengthSq() > (10 * dt * dt) ** 2 ? 64 : 18;
 		for (let pass = 0; pass < passes; ++pass) {
 			for (let j = 0; j < links.length; ++j) {
 				const {a, b, length} = links[pass % 2 ? links.length - j - 1 : j];
 				const edge = this.temp.subVectors(p[b], p[a]);
-				const scale = (1 - length / Math.max(edge.length(), 1e-9)) * (a < cols ? 1 : 0.5);
+				const size = edge.length();
+				// Only spend more iterations when a hard tug still stretches a link.
+				if (pass === passes - 1 && passes < 256 && size > length * 1.015)
+					passes += 48;
+				const scale = (1 - length / Math.max(size, 1e-9)) * (a < cols ? 1 : 0.5);
 				p[b].addScaledVector(edge, -scale);
 				if (a >= cols)
 					p[a].addScaledVector(edge, scale);

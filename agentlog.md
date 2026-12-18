@@ -1,3 +1,14 @@
+## 2026-12-18 baby-room: bend the ear before taking the sofa's weight
+
+- The grab spring used to pull the rigid sofa immediately, while each in-plane cloth input was reduced to one quarter. Find the closest bend around the sewn edge in screen space, steer the held patch toward it with damping and reduce its restoring force only during the grab. Keep the rest lengths and add projection sweeps if links remain strained. A 20 mm transverse pull at the test tip now moves the solver grip 19.2 mm rather than 9.7 mm.
+- Scale the onset of tension by free length above the seam. Wait for the ear to approach the requested bend before loading the sofa; allow sustained overtravel to take up the load at tightly pinned points. Rechecking readiness on every rebound made the suspended sofa repeatedly drop and catch. Keep the grip engaged until slack returns and damp the rigid spring according to its stiffness.
+- In Chrome, a 73 px side drag moved the sampled ear vertex 60 px horizontally without moving the sofa. Longer mouse and emulated-touch pulls lifted it fully and both settled after release. The 12-orientation stress test reached 3.04% peak link extension; all runs returned to idle. Ear and rigid-body tests, scoped lint, targeted TypeScript and an isolated Vite build passed.
+
+## 2026-12-18 baby-room: lift the sofa by either ear
+
+- Ear grabs now wake the rigid sofa and apply the bounded grab spring at the displaced cloth grip in sofa coordinates. The flexible flap takes up part of the motion; the remaining force translates and tilts the rigid body. Release preserves its momentum while the cloth springs back.
+- The old close-up ran out of pointer travel with one corner still grounded. Pulled the furnished-room camera back slightly and raised its target, keeping studio framing unchanged. In Chrome the lowest mesh point cleared the floor by 11.3 cm on a right-ear mouse lift and 15.6 cm on a left-ear emulated touch lift. Both settled and stopped requesting frames on release. Local review: `footages.local/sofa/review-v10/lift.jpg`. Ear and physics tests, scoped lint, targeted TypeScript and isolated build passed.
+
 ## 2026-12-18 baby-room: soft contact shadows between objects and ear integration
 
 - `roomOcclusion.ts` now registers all room and studio surfaces, not just the floor, desk top and mat. Approximate near-field AO with rounded local volumes for the sofa, each slipper, four independent leaves, drum, adjustable desk, chair frame, swinging cradle and reclining back. Receivers skip their own ID; cloned material variants keep shared maps, and existing shader hooks preserve the drum lights. Removed the old sofa, shoe and rocker footprint planes, baked grounding and per-step shadow alignment.

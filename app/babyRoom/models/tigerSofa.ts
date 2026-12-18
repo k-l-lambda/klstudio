@@ -371,7 +371,8 @@ export const createTigerSofa = (): THREE.Group => {
 	const reverse = patch(10, 7, (u, v) => head(u, 4 + v), (u, v) => [u / 10, v / 7]);
 	const flap = ear();
 	for (const s of [-1, 1]) {
-		add("ear", flap, fabrics.ear, s);
+		// The two deformable ear meshes cannot share a position buffer.
+		add("ear", s < 0 ? flap : flap.clone(), fabrics.ear, s);
 		add("seat", base, fabrics.seat, s);
 		add("side", flank, fabrics.side, s);
 		const face = patch(10, 4, head, (u, v, [x, y]) => [(240 + s * x) / 480, (y - 190) / 300],

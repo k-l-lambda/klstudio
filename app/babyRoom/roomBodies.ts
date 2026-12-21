@@ -2,7 +2,7 @@ import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import {BACK, BACK_RAIL, SWING_AXIS} from "./chairDimensions";
 import {LIFT, DRIVE, CASTER} from "./drumWheels";
-import {MAT, matAnchor, hingeSide} from "./matDimensions";
+import {MAT, matAnchor} from "./matDimensions";
 import {DESK, deskOutline, legPoint, legs} from "./deskDimensions";
 
 
@@ -170,23 +170,75 @@ export const createPanelBody = (world: RAPIER.World, start: THREE.Vector3, orien
 	const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
 		.setTranslation(start.x, start.y, start.z).setRotation(orientation).setUserData("play-mat")
 		.setLinearDamping(0.65).setAngularDamping(1.8).setAdditionalSolverIterations(6)
-		.setCcdEnabled(true).setSleeping(true));
+		// CCD can stop a single panel partway through a step and pull the
+		// anchors apart. Bound the chain's travel instead (see limitMatMotion).
+		.setSleeping(true));
 	const r = 0.003;
 	const panel = C.roundCuboid(MAT.pitch / 2 - r - 0.0005, MAT.thickness / 2 - r, MAT.depth / 2 - r, r);
 	world.createCollider(surface(panel.setMass(1.05), foam), body);
 	return body;
 };
 
-// Alternate top and bottom hinge axes so the four padded leaves stack
-// without sharing the same volume. Leave a small margin at the ±π wrap.
+// Adjacent foam faces are the mechanical stops at both ends of the fold.
+// An angular limit near π can interpret a slight overshoot as a correction
+// of almost a full turn. Keep the alternating axes, not that discontinuity.
 export const linkPanels = (world: RAPIER.World, panels: RAPIER.RigidBody[]) => {
 	for (let i = 0; i < panels.length - 1; i++) {
 		const data = RAPIER.JointData.revolute(matAnchor(i, true), matAnchor(i, false), {x: 0, y: 0, z: 1});
 		const joint = world.createImpulseJoint(data, panels[i], panels[i + 1], false) as RAPIER.RevoluteImpulseJoint;
-		joint.setContactsEnabled(false);
-		joint.setLimits(hingeSide(i) > 0 ? 0 : -3.137, hingeSide(i) > 0 ? 3.137 : 0);
+		joint.setContactsEnabled(true);
 		joint.configureMotorVelocity(0, 2.5);
 	}
+};
+
+// About 2.8 m/s for a 4.2 kg mat moving as a unit. Bound the whole
+// chain's energy and estimate its fastest corner for contact substeps.
+export const MAT_MAX_ENERGY = 16;
+const limitMatMotion = (panels: RAPIER.RigidBody[]): number => {
+	let energy = 0, fastest = 0;
+	for (const panel of panels) {
+		if (panel.isSleeping())
+			continue;
+		const v = panel.linvel(), w = panel.angvel(), m = panel.mass(), inertia = panel.effectiveAngularInertia();
+		const speed2 = v.x * v.x + v.y * v.y + v.z * v.z;
+		const spin = inertia.m11 * w.x * w.x + inertia.m22 * w.y * w.y + inertia.m33 * w.z * w.z
+			+ 2 * (inertia.m12 * w.x * w.y + inertia.m13 * w.x * w.z + inertia.m23 * w.y * w.z);
+		energy += 0.5 * (m * speed2 + spin);
+		// For a uniform box, |ω × corner|² <= 6 ωᵀIω / m (bound each
+		// squared difference by twice the sum of the squared terms).
+		fastest = Math.max(fastest, Math.sqrt(speed2) + Math.sqrt(6 * spin / m));
+	}
+	if (energy <= MAT_MAX_ENERGY && fastest * STEP <= MAT.thickness)
+		return fastest;
+	// Scale every linear and angular velocity together. Clipping one leaf
+	// alone creates a velocity mismatch at its hinges on the next step.
+	const scale = Math.min(Math.sqrt(MAT_MAX_ENERGY / energy), MAT.thickness / (STEP * fastest));
+	const velocity = new THREE.Vector3();
+	for (const panel of panels) {
+		if (!panel.isSleeping()) {
+			panel.setLinvel(velocity.copy(panel.linvel()).multiplyScalar(scale), false);
+			panel.setAngvel(velocity.copy(panel.angvel()).multiplyScalar(scale), false);
+		}
+	}
+	return fastest * scale;
+};
+
+// Split only a fast mat step. Re-evaluate contacts before an edge can
+// penetrate deeply and exchange a large correction impulse with the floor.
+// Drag and drive impulses are already integrated for one outer STEP.
+// eslint-disable-next-line no-unused-vars -- parameter names in the callback type
+export const stepWithMat = (world: RAPIER.World, panels: RAPIER.RigidBody[], beforeStep?: (remaining: number, count: number) => void) => {
+	const speed = limitMatMotion(panels);
+	const steps = Math.min(3, Math.max(1, Math.ceil(speed / 2)));
+	if (steps > 1)
+		world.timestep = STEP / steps;
+	for (let remaining = steps; remaining > 0; remaining--) {
+		beforeStep?.(remaining, steps);
+		world.step();
+		limitMatMotion(panels);
+	}
+	if (steps > 1)
+		world.timestep = STEP;
 };
 
 // One 80 g shoe, centred on its own sole. The rubber grips the floor while

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
-import {createBody, createChairBodies, createDeskBody, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP} from "./roomBodies";
+import {createBody, createChairBodies, createDeskBody, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP, stepWithMat} from "./roomBodies";
 import {PANELS} from "./matDimensions";
 import {DrumDrive} from "./drumDrive";
 import {EarCloth} from "./sofaEars";
@@ -33,6 +33,7 @@ interface Grab {
 export class RoomPhysics {
 	private readonly world: RAPIER.World;
 	private readonly items: Item[] = [];
+	private readonly panels: RAPIER.RigidBody[] = [];
 	private readonly canvas: HTMLCanvasElement;
 	private readonly ray = new THREE.Raycaster();
 	private readonly point = new THREE.Vector3();
@@ -53,7 +54,7 @@ export class RoomPhysics {
 	constructor (private room: RoomScene, size: {width: number, height: number, depth: number},
 		defaults: Map<THREE.Object3D, {start: THREE.Vector3, orientation: THREE.Quaternion}>, saved: RoomState | null) {
 		this.world = createWorld(size);
-		const panels: RAPIER.RigidBody[] = [];
+		const panels = this.panels;
 		for (const object of room.models.children) {
 			if (object === room.chair) {
 				const axis = room.chair.pivot.position.clone().applyQuaternion(object.quaternion).add(object.position);
@@ -265,22 +266,26 @@ export class RoomPhysics {
 			return false;
 		this.remainder += this.previous ? Math.min((now - this.previous) / 1000, 8 * STEP) : STEP;
 		const steps = Math.floor(this.remainder / STEP);
-		for (let i = 0; i < steps; ++i) {
-			if (swing && this.chair) {
-				if (angle !== this.lastRecline) {
-					this.lastRecline += (angle - this.lastRecline) / (steps - i);
-					this.chair.recline(this.lastRecline);
-				}
-				this.lastAngle += (seat.rotation.x - this.lastAngle) / (steps - i);
-				this.hingeRotation.setFromAxisAngle(this.hingeAxis, this.lastAngle).premultiply(seat.parent.quaternion);
-				this.chair.pivot.setNextKinematicRotation(this.hingeRotation);
+		// Spread kinematic motion over the same fraction of time as the mat,
+		// even if a fast fold calls for several contact solves within STEP.
+		let outer = steps;
+		const moveChair = swing ? (remaining: number, count: number) => {
+			const left = (outer - 1) * count + remaining;
+			if (angle !== this.lastRecline) {
+				this.lastRecline += (angle - this.lastRecline) / left;
+				this.chair!.recline(this.lastRecline);
 			}
+			this.lastAngle += (seat.rotation.x - this.lastAngle) / left;
+			this.hingeRotation.setFromAxisAngle(this.hingeAxis, this.lastAngle).premultiply(seat.parent.quaternion);
+			this.chair!.pivot.setNextKinematicRotation(this.hingeRotation);
+		} : undefined;
+		for (; outer > 0; --outer) {
 			if (rigid) {
 				if (this.grab)
 					this.pull(this.grab);
 				if (this.drum)
 					this.drum.drive.step(this.drum.object.powered, this.grab?.item.body === this.drum.body);
-				this.world.step();
+				stepWithMat(this.world, this.panels, moveChair);
 			}
 			if (this.sofa) {
 				for (const ear of this.sofa.ears) {
@@ -348,6 +353,9 @@ export class RoomPhysics {
 			this.desk = null;
 		if (this.drum?.object === object)
 			this.drum = null;
+		const panel = this.panels.indexOf(item.body);
+		if (panel >= 0)
+			this.panels.splice(panel, 1);
 		this.world.removeRigidBody(item.body);
 	}
 

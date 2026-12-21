@@ -2,10 +2,11 @@ import * as THREE from "three";
 import {CASTER, DRIVE, LIFT} from "./drumWheels";
 import {MAT, PANELS} from "./matDimensions";
 import {DESK, legs} from "./deskDimensions";
+import {KEYBOARD} from "./keyboardDimensions";
 
 // One local frame per moving volume, in metres. The cradle and backrest
 // share the stand's receiver ID so the chair never shadows itself twice.
-const frames = [...PANELS, "left-slipper", "right-slipper", "tiger-sofa", "kub-drum", "peanut-desk", "rocking-chair", "cradle", "backrest"];
+const frames = [...PANELS, "left-slipper", "right-slipper", "tiger-sofa", "kub-drum", "peanut-desk", "rocking-chair", "cradle", "backrest", "ekeyboard", "keyboard-housing"];
 const id = (name: string) => frames.indexOf(name);
 const visible = (object: THREE.Object3D): boolean => {
 	for (let p = object; p; p = p.parent) {
@@ -135,6 +136,15 @@ const occlusion = `
 		p = (aoFrames[${id("peanut-desk")}] * vec4(aoPosition, 1.0)).xyz;
 		if (aoOwner != ${id("peanut-desk")} && dot(p,p) < 0.81)
 			visibility *= 1.0 - 0.86 * deskAO(p, mat3(aoFrames[${id("peanut-desk")}]) * worldNormal);
+		p = (aoFrames[${id("ekeyboard")}] * vec4(aoPosition, 1.0)).xyz;
+		if (aoOwner != ${id("ekeyboard")} && dot(p,p) < 0.18) {
+			n = mat3(aoFrames[${id("ekeyboard")}]) * worldNormal;
+			vec2 feet = (step(vec2(0.0), p.xz) * 2.0 - 1.0) * vec2(${KEYBOARD.footX}, ${KEYBOARD.footZ});
+			float foot = ballAO(p, n, vec4(feet.x, 0.011, feet.y, 0.011));
+			p = (aoFrames[${id("keyboard-housing")}] * vec4(aoPosition, 1.0)).xyz;
+			float shell = blockAO(p - vec3(0.0, 0.021, 0.0), n, vec3(0.19, 0.017, 0.076), 0.016, 0.14);
+			visibility *= 1.0 - 0.72 * max(foot, shell);
+		}
 		p = (aoFrames[${id("kub-drum")}] * vec4(aoPosition, 1.0)).xyz;
 		if (aoOwner != ${id("kub-drum")} && dot(p,p) < 0.36) {
 			n = mat3(aoFrames[${id("kub-drum")}]) * worldNormal;

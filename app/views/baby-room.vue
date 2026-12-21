@@ -62,6 +62,11 @@
 				</label>
 				<button v-if="physicsReady" class="place-drum" @click="placeDrum">放乐手鼓上桌</button>
 			</section>
+			<section v-if="panelOpen && (!studioModel || studioModel === 'ekeyboard')" class="keyboard-tools">
+				<h3>电子琴</h3>
+				<label class="desk-extension"><input type="checkbox" v-model="keyboard.legs" @change="adjustKeyboard" /> 装上琴腿</label>
+				<label class="desk-extension"><input type="checkbox" v-model="keyboard.stand" @change="adjustKeyboard" /> 装上谱架</label>
+			</section>
 			<section v-if="panelOpen" class="tools">
 				<h3>工具</h3>
 				<button class="copy" title="复制位置、目标、视角与滚转参数" @click="copyCamera">复制机位</button>
@@ -71,7 +76,8 @@
 		</div>
 		<div class="toast" v-if="toast" role="status">{{toast}}</div>
 
-		<div v-if="preset === 'peanut-desk' || studioModel === 'peanut-desk'" class="hint">展开控制面板可拆装延长段、调节脚套高度</div>
+		<div v-if="preset === 'ekeyboard' || studioModel === 'ekeyboard'" class="hint">轻触琴键、彩色乐器和蓝色按钮 · 控制面板可拆装琴腿和谱架</div>
+		<div v-else-if="preset === 'peanut-desk' || studioModel === 'peanut-desk'" class="hint">展开控制面板可拆装延长段、调节脚套高度</div>
 		<div v-else-if="preset === 'mat' && !studioModel" class="hint">提起外沿向内翻折 · 拉起中缝拱起垫面</div>
 		<div v-else-if="showChair && !studioModel" class="hint">悬停或轻触右上方电源面板显示控制 · 拖动座椅或挂件</div>
 		<div v-else-if="(preset === 'kub-drum' || studioModel === 'kub-drum') && !powered" class="hint">轻触鼓圈上的电源键开机</div>
@@ -83,6 +89,9 @@
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
 	import {RoomScene, CAMERA_PRESETS, DESK_POSITION, DRUM_POSITION, MAT_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {EKeyboard} from "../babyRoom/models/eKeyboard";
+	import {DEFAULT_KEYBOARD} from "../babyRoom/keyboardDimensions";
+	import {KEYBOARD_VIEWS} from "../babyRoom/keyboardViews";
 	import {PeanutDesk} from "../babyRoom/models/peanutDesk";
 	import {DEFAULT_DESK, DESK, deskHeight, validDesk} from "../babyRoom/deskDimensions";
 	import {DESK_VIEWS} from "../babyRoom/deskViews";
@@ -100,6 +109,7 @@
 
 
 	const models = {
+		ekeyboard: {create: (refresh: () => void) => new EKeyboard(refresh), views: KEYBOARD_VIEWS},
 		"peanut-desk": {create: () => new PeanutDesk(), views: DESK_VIEWS},
 		mat: {create: createPlayMat, views: MAT_VIEWS},
 		sofa: {create: createTigerSofa, views: []},
@@ -132,6 +142,7 @@
 				attached: true,
 				angle: 0,
 				matFold: 0,
+				keyboard: {...DEFAULT_KEYBOARD},
 				desk: {...DEFAULT_DESK},
 				lastNotch: DESK.last,
 				room: null as RoomScene | null,
@@ -184,6 +195,7 @@
 			}
 			else {
 				this.room.addModel(new PeanutDesk(), {position: DESK_POSITION, rotationY: -0.18});
+				this.room.addKeyboard(new EKeyboard(() => this.room?.requestRender()));
 				this.room.addModel(createTigerSofa(), {position: [-1.15, 0, -0.95], rotationY: 0.55});
 				const mat = createPlayMat();
 				mat.position.set(...MAT_POSITION);
@@ -204,6 +216,10 @@
 				}
 				const saved = readRoom();
 				if (saved) {
+					if (saved.keyboard) {
+						this.keyboard = saved.keyboard;
+						this.room.adjustKeyboard(this.keyboard);
+					}
 					if (saved.desk) {
 						this.desk = saved.desk;
 						this.room.adjustDesk(this.desk);
@@ -249,6 +265,13 @@
 					this.desk = setting;
 					this.adjustDesk();
 				}
+			}
+			if (this.room.keyboard && (query.legs !== undefined || query.stand !== undefined)) {
+				if (query.legs === "1" || query.legs === "0")
+					this.keyboard.legs = query.legs === "1";
+				if (query.stand === "1" || query.stand === "0")
+					this.keyboard.stand = query.stand === "1";
+				this.adjustKeyboard();
 			}
 			if (this.studioModel === "mat" && query.matFold === "1")
 				this.poseStudioMat(MAT_VIEWS[0].fold);
@@ -391,6 +414,12 @@
 				this.updateHud(event, hit);
 				if (!hit)
 					return;
+				if (hit.kind === "keyboard") {
+					const message = this.room.keyboard?.play(hit.key);
+					if (message)
+						this.showToast(message);
+					this.room.requestRender();
+				}
 				if (hit.kind === "swing") {
 					this.clearAngle();
 					this.room.chair?.grab();
@@ -428,6 +457,8 @@
 				if (!this.press || ("pointerId" in event && this.press.id !== event.pointerId))
 					return;
 				const hit = this.press.hit;
+				if (hit.kind === "keyboard")
+					this.room?.keyboard?.release(hit.key);
 				if (hit.kind === "swing")
 					this.room?.chair?.release();
 				else if (hit.kind === "toy")
@@ -466,6 +497,11 @@
 				this.closePanel();
 			},
 
+			adjustKeyboard (): void {
+				this.clearAngle();
+				this.room?.adjustKeyboard(this.keyboard);
+			},
+
 			adjustDesk (): void {
 				this.clearAngle();
 				this.room?.adjustDesk(this.desk);
@@ -498,6 +534,7 @@
 				this.powered = false;
 				this.recline = BACK.neutral;
 				this.desk = {...DEFAULT_DESK};
+				this.keyboard = {...DEFAULT_KEYBOARD};
 				this.room?.resetModels();
 				this.setPreset("play");
 				this.saveRoom();
@@ -519,6 +556,11 @@
 				this.angle = angle;
 				this.hideHud();
 				this.preset = this.studioModel;
+				if (this.studioModel === "ekeyboard") {
+					const {legs, stand} = KEYBOARD_VIEWS[angle - 1];
+					this.keyboard = {legs, stand};
+					this.room.adjustKeyboard(this.keyboard);
+				}
 				if (this.studioModel === "peanut-desk") {
 					const {extended, notch} = DESK_VIEWS[angle - 1];
 					this.desk = {extended, notch};
@@ -557,7 +599,8 @@
 						this.desk = {...DEFAULT_DESK};
 						// The mat references use diffuse light; keep contact AO but omit
 						// the hard window shadow across the raised fold in the studio.
-						this.room.addModel(models[model as Model].create(), {shadows: model !== "mat"});
+						this.keyboard = {...DEFAULT_KEYBOARD};
+						this.room.addModel(models[model as Model].create(() => this.room?.requestRender()), {shadows: model !== "mat"});
 						this.studioModel = model;
 					}
 				}
@@ -574,6 +617,8 @@
 					values.push(n(roll, 3));
 				const query = {...this.$route.query, cam: values.join(","), view: !this.studioModel && this.showChair ? "rocking-chair" : undefined, angle: undefined,
 					model: this.views.length ? this.studioModel : undefined,
+					legs: this.room?.keyboard ? String(Number(this.keyboard.legs)) : undefined,
+					stand: this.room?.keyboard ? String(Number(this.keyboard.stand)) : undefined,
 					matFold: this.matFold ? "1" : undefined,
 					ext: this.room?.desk ? String(Number(this.desk.extended)) : undefined,
 					notch: this.room?.desk ? String(this.desk.notch) : undefined,

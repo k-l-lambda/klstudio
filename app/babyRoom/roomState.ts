@@ -2,6 +2,7 @@ import * as THREE from "three";
 import {BACK} from "./chairDimensions";
 import {MAT, PANELS, matAnchor} from "./matDimensions";
 import {DeskSetting, validDesk} from "./deskDimensions";
+import {KeyboardSetting, validKeyboard} from "./keyboardDimensions";
 
 
 export const SAVE_INTERVAL = 3 * 60 * 1000;
@@ -44,6 +45,7 @@ export interface RoomState {
 	drum: {powered: boolean, lightPhase: number, drive: DriveState};
 	chair: ChairState;
 	desk?: DeskSetting;
+	keyboard?: KeyboardSetting;
 }
 
 // Parse only finite, bounded numbers before passing a saved pose to Rapier.
@@ -80,6 +82,8 @@ export const readRoom = (): RoomState | null => {
 		const state: RoomState = JSON.parse(text);
 		const {bodies, drum, chair} = state;
 		if (!bodies?.["tiger-sofa"] || !bodies["kub-drum"] || !drum || !chair || !Object.values(bodies).every(validBody) || !validMat(bodies))
+			return null;
+		if (state.keyboard !== undefined && !validKeyboard(state.keyboard))
 			return null;
 		if (state.desk !== undefined && !validDesk(state.desk))
 			return null;

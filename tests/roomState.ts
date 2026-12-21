@@ -33,6 +33,11 @@ try {
 	assert(writeRoom(sample));
 	const saved = readRoom();
 	assert.deepEqual(saved, sample, "snapshots without slippers or a desk remain usable");
+	const withKeys = {...sample, keyboard: {legs: true, stand: false}, bodies: {...sample.bodies, ekeyboard: body}};
+	assert(writeRoom(withKeys));
+	assert.deepEqual(readRoom(), withKeys);
+	raw = JSON.stringify({...withKeys, keyboard: {legs: "0", stand: true}});
+	assert.equal(readRoom(), null, "reject non-boolean keyboard options");
 	const withDesk = {...sample, desk: {extended: false, notch: 0}, bodies: {...sample.bodies, "peanut-desk": body}};
 	assert(writeRoom(withDesk));
 	assert.deepEqual(readRoom(), withDesk);

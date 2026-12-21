@@ -12,6 +12,8 @@ import {BACK} from "./chairDimensions";
 import {MAT, PANELS} from "./matDimensions";
 import {DEFAULT_DESK, DeskSetting} from "./deskDimensions";
 import type {PeanutDesk} from "./models/peanutDesk";
+import type {EKeyboard} from "./models/eKeyboard";
+import {DEFAULT_KEYBOARD, KEYBOARD, KeyboardSetting} from "./keyboardDimensions";
 import type {RockingChair} from "./models/rockingChair";
 import type {KubDrum} from "./models/kubDrum";
 
@@ -41,6 +43,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
 	{name: "play", label: "互动", position: [-0.19, 2.28, 2.46], target: [-0.37, 0.12, 0.07]},
 	// Model presets are relative to the current object origin, not its startup position.
+	{name: "ekeyboard", model: "ekeyboard", label: "电子琴", position: [0.064, 0.369, 0.361], target: [0, 0.048, -0.015]},
 	{name: "peanut-desk", model: "peanut-desk", label: "花生桌", position: [-0.38, 0.8, 1.14], target: [0, 0.275, -0.02]},
 	{name: "mat", model: "mat", label: "游戏垫", position: [0.26, 1.25, 2.04], target: [0, 0.12, 0]},
 	// Leave headroom to lift the whole sofa by an ear in the furnished room.
@@ -52,6 +55,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 
 
 export type RoomControl = {kind: "chair-power" | "chair-panel" | "drum-power"}
+	| {kind: "keyboard", key: THREE.Object3D}
 	| {kind: "swing", axis: THREE.Vector2, angle: number}
 	| {kind: "toy", index: number, plane: THREE.Plane, offset: THREE.Vector3};
 
@@ -95,6 +99,7 @@ export class RoomScene {
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
+	keyboard: EKeyboard | null = null;
 	desk: PeanutDesk | null = null;
 	chair: RockingChair | null = null;
 	private readonly pointer = new THREE.Raycaster();
@@ -281,6 +286,8 @@ export class RoomScene {
 			});
 		}
 		this.ao.add(object);
+		if (object.name === "ekeyboard")
+			this.keyboard = object as EKeyboard;
 		if (object.name === "peanut-desk")
 			this.desk = object as PeanutDesk;
 		if (object.name === "rocking-chair")
@@ -308,6 +315,10 @@ export class RoomScene {
 
 	removeModel (object: THREE.Object3D): void {
 		this.hoverPower(null);
+		if (object === this.keyboard) {
+			this.keyboard.dispose();
+			this.keyboard = null;
+		}
 		if (object === this.desk)
 			this.desk = null;
 		if (object === this.chair)
@@ -326,6 +337,20 @@ export class RoomScene {
 		[...this.models.children].forEach(o => this.removeModel(o));
 	}
 
+
+	// Keep the right lobe free for the existing drum placement control.
+	addKeyboard (keyboard: EKeyboard): void {
+		this.addModel(keyboard);
+		this.placeKeyboard();
+	}
+
+	private placeKeyboard (): void {
+		const desk = this.models.getObjectByName("peanut-desk"), keys = this.models.getObjectByName("ekeyboard");
+		if (!desk || !keys || !this.desk)
+			return;
+		keys.position.set(KEYBOARD.deskX, this.desk.height, KEYBOARD.deskZ).applyQuaternion(desk.quaternion).add(desk.position);
+		keys.quaternion.copy(desk.quaternion);
+	}
 
 	// Load WASM only for the furnished room; studio reference shots stay static.
 	async enablePhysics (saved: RoomState | null = null): Promise<void> {
@@ -354,6 +379,13 @@ export class RoomScene {
 						}
 					}
 				}
+			}
+			// Older snapshots may have moved or lowered the table. Keep reset
+			// on the original desk, but spawn the new toy on the restored one.
+			const keys = this.models.getObjectByName("ekeyboard");
+			if (keys && !saved.bodies.ekeyboard) {
+				defaults.set(keys, {start: keys.position.clone(), orientation: keys.quaternion.clone()});
+				this.placeKeyboard();
 			}
 		}
 		const {RoomPhysics, initPhysics} = await import("./roomPhysics");
@@ -419,6 +451,12 @@ export class RoomScene {
 		});
 		if (!hit)
 			return null;
+		if (!hover && this.keyboard) {
+			for (let key = hit.object; key; key = key.parent) {
+				if (key.userData.note !== undefined || key.userData.pad !== undefined)
+					return {kind: "keyboard", key};
+			}
+		}
 		if (hit.object === this.drum?.powerKey)
 			return {kind: "drum-power"};
 		if (hit.object === this.chair?.powerKey)
@@ -473,7 +511,15 @@ export class RoomScene {
 	}
 
 
+	adjustKeyboard (setting: KeyboardSetting): void {
+		this.keyboard?.adjust(setting);
+		this.physics?.adjustKeyboard(setting);
+		this.requestRender();
+	}
+
 	resetModels (): void {
+		this.keyboard?.resetSound();
+		this.adjustKeyboard(DEFAULT_KEYBOARD);
 		this.adjustDesk(DEFAULT_DESK);
 		this.chair?.pose();
 		this.chair?.setRecline(BACK.neutral);
@@ -488,9 +534,9 @@ export class RoomScene {
 		const p = CAMERA_PRESETS.find(c => c.name === name);
 		if (!p)
 			return;
-		const drum = name === "kub-drum", chair = name === "rocking-chair", desk = name === "peanut-desk";
+		const drum = name === "kub-drum", chair = name === "rocking-chair", desk = name === "peanut-desk", keyboard = name === "ekeyboard";
 		this.followDrum = drum && this.shell.visible;
-		this.camera.fov = chair ? 39 : drum ? 33 : name === "cock-slipper" || desk ? 40 : 50;
+		this.camera.fov = chair ? 39 : drum ? 33 : name === "cock-slipper" || desk || keyboard ? 40 : 50;
 		this.camera.updateProjectionMatrix();
 		this.camera.position.set(...p.position);
 		this.controls.target.set(...p.target);
@@ -520,7 +566,7 @@ export class RoomScene {
 						offset.setLength(Math.max(offset.length(), distance)).add(this.controls.target);
 					}
 				}
-				else if (desk && model) {
+				else if ((desk || keyboard) && model) {
 					const front = new THREE.Vector3(0, 0, 1).applyQuaternion(model.quaternion);
 					const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(front.x, front.z));
 					this.camera.position.applyQuaternion(yaw).add(model.position);
@@ -542,7 +588,7 @@ export class RoomScene {
 		if (p.model || name === "play") {
 			// Leave room for the models on a portrait screen.
 			const target = this.controls.target;
-			const minAspect = name === "mat" ? 1.15 : desk ? 1.1 : name === "play" || name === "cock-slipper" ? 0.98 : drum ? 0.81 : 0.76;
+			const minAspect = keyboard ? 1.44 : name === "mat" ? 1.15 : desk ? 1.1 : name === "play" || name === "cock-slipper" ? 0.98 : drum ? 0.81 : 0.76;
 			this.camera.position.sub(target).multiplyScalar(Math.max(1, minAspect / this.camera.aspect)).add(target);
 		}
 		this.controls.update();
@@ -644,6 +690,7 @@ export class RoomScene {
 
 	dispose (): void {
 		this.disposed = true;
+		this.keyboard?.dispose();
 		this.physics?.dispose();
 		this.controls.dispose();
 		if (this.scene.environment)

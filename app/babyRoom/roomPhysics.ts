@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
-import {createBody, createChairBodies, createDeskBody, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP, stepWithMat} from "./roomBodies";
+import {createBody, createChairBodies, createDeskBody, createKeyboardBody, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP, stepWithMat} from "./roomBodies";
+import type {KeyboardSetting} from "./keyboardDimensions";
+import {DEFAULT_DESK, deskHeight} from "./deskDimensions";
 import {PANELS} from "./matDimensions";
 import {DrumDrive} from "./drumDrive";
 import {EarCloth} from "./sofaEars";
@@ -42,6 +44,7 @@ export class RoomPhysics {
 	private grab: Grab | null = null;
 	private sofa: {body: RAPIER.RigidBody, ears: EarCloth[]} | null = null;
 	private drum: {object: KubDrum, body: RAPIER.RigidBody, drive: DrumDrive} | null = null;
+	private keyboard: ReturnType<typeof createKeyboardBody> | null = null;
 	private desk: ReturnType<typeof createDeskBody> | null = null;
 	private chair: ReturnType<typeof createChairBodies> | null = null;
 	private readonly hingeAxis = new THREE.Vector3(1, 0, 0);
@@ -72,8 +75,12 @@ export class RoomPhysics {
 				body = createPanelBody(this.world, position, quaternion);
 				panels[index] = body;
 			}
+			else if (object === room.keyboard) {
+				this.keyboard = createKeyboardBody(this.world, position, quaternion, room.keyboard.snapshot());
+				body = this.keyboard.body;
+			}
 			else if (object === room.desk) {
-				this.desk = createDeskBody(this.world, position, quaternion, room.desk.height);
+				this.desk = createDeskBody(this.world, position, quaternion, deskHeight(saved?.desk ?? DEFAULT_DESK));
 				body = this.desk.body;
 			}
 			else if (object.name === "left-slipper" || object.name === "right-slipper")
@@ -95,6 +102,9 @@ export class RoomPhysics {
 			this.items.push({object, body, ...initial});
 		}
 		linkPanels(this.world, panels);
+		// Apply a camera-link height override only after the saved toys exist.
+		if (room.desk)
+			this.adjustDesk(room.desk.height);
 		if (saved) {
 			this.drum?.drive.restore(saved.drum.drive);
 			this.syncModels();
@@ -118,7 +128,13 @@ export class RoomPhysics {
 			return;
 		this.cast(e);
 		const hit = this.ray.intersectObjects(this.items.map(i => i.object), true)
-			.find(h => h.object.visible);
+			.find(h => {
+				for (let o = h.object; o; o = o.parent) {
+					if (!o.visible)
+						return false;
+				}
+				return true;
+			});
 		if (!hit)
 			return;
 		let root = hit.object;
@@ -187,18 +203,28 @@ export class RoomPhysics {
 			this.drum?.body.wakeUp();
 	}
 
+	adjustKeyboard (setting: KeyboardSetting): void {
+		if (!this.keyboard)
+			return;
+		this.keyboard.adjust(setting);
+		this.keyboard.body.wakeUp();
+	}
+
 	adjustDesk (height: number): void {
 		if (!this.desk || height === this.desk.height)
 			return;
-		// When a whole extension is inserted in one step, carry the drum
-		// with the surface rather than teleporting the plate through its wheels.
-		const desk = this.desk.body, drum = this.drum?.body;
-		if (drum && !this.grab) {
-			const q = new THREE.Quaternion().copy(desk.rotation());
-			const local = this.point.copy(drum.translation()).sub(desk.translation()).applyQuaternion(q.clone().invert());
+		// Carry resting toys through an abrupt leg adjustment rather than
+		// teleporting the plate through their supporting feet or wheels.
+		const desk = this.desk.body;
+		const q = new THREE.Quaternion().copy(desk.rotation());
+		const inverse = q.clone().invert();
+		for (const prop of [this.drum?.body, this.keyboard?.body]) {
+			if (!prop || prop === this.grab?.item.body)
+				continue;
+			const local = this.point.copy(prop.translation()).sub(desk.translation()).applyQuaternion(inverse);
 			if (Math.abs(local.y - this.desk.height) < 0.005 && Math.abs(local.x) < 0.4 && Math.abs(local.z) < 0.3) {
 				local.y += height - this.desk.height;
-				drum.setTranslation(local.applyQuaternion(q).add(desk.translation()), true);
+				prop.setTranslation(local.applyQuaternion(q).add(desk.translation()), true);
 			}
 		}
 		this.desk.adjust(height);
@@ -242,7 +268,7 @@ export class RoomPhysics {
 			};
 		}
 		const {object, drive} = this.drum;
-		return {bodies, desk: this.room.desk?.snapshot(), chair: this.room.chair.snapshot(), drum: {
+		return {bodies, keyboard: this.room.keyboard?.snapshot(), desk: this.room.desk?.snapshot(), chair: this.room.chair.snapshot(), drum: {
 			powered: object.powered, lightPhase: object.lightPhase, drive: drive.snapshot(),
 		}};
 	}
@@ -349,6 +375,8 @@ export class RoomPhysics {
 			this.release();
 		if (item.body === this.sofa?.body)
 			this.sofa = null;
+		if (item.body === this.keyboard?.body)
+			this.keyboard = null;
 		if (item.body === this.desk?.body)
 			this.desk = null;
 		if (this.drum?.object === object)

@@ -4,6 +4,7 @@ import {BACK, BACK_RAIL, SWING_AXIS} from "./chairDimensions";
 import {LIFT, DRIVE, CASTER} from "./drumWheels";
 import {MAT, matAnchor} from "./matDimensions";
 import {DESK, deskOutline, legPoint, legs} from "./deskDimensions";
+import {KEYBOARD as K, KeyboardSetting} from "./keyboardDimensions";
 
 
 export const STEP = 1 / 120;
@@ -109,6 +110,36 @@ export const createBody = (world: RAPIER.World, sofa: boolean, start: THREE.Vect
 	for (const desc of shapes(sofa))
 		world.createCollider(surface(desc, finish), body);
 	return body;
+};
+
+// The keyboard root stays on the support plane as the removable feet change.
+// Rebuild this small compound in place, preserving its body and grab handle.
+export const createKeyboardBody = (world: RAPIER.World, start: THREE.Vector3, orientation: THREE.Quaternion, setting: KeyboardSetting) => {
+	const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(start.x, start.y, start.z)
+		.setRotation(orientation).setLinearDamping(0.55).setAngularDamping(1.2).setCcdEnabled(true).setSleeping(true));
+	const hard = {bounce: 0.23, friction: 0.64};
+	const adjust = ({legs, stand}: KeyboardSetting) => {
+		while (body.numColliders())
+			world.removeCollider(body.collider(0), false);
+		const lift = legs ? K.leg : 0;
+		const casing = C.roundCuboid(K.width / 2 - 0.012, 0.006, K.depth / 2 - 0.013, 0.01);
+		world.createCollider(surface(casing.setTranslation(0, lift + K.sockets + 0.016, 0).setMass(0.48), hard), body);
+		for (const x of [-K.footX, K.footX]) {
+			for (const z of [-K.footZ, K.footZ]) {
+				const half = (lift + K.sockets) / 2;
+				world.createCollider(surface(C.cylinder(half, 0.011).setTranslation(x, half, z).setMass(legs ? 0.015 : 0.003), hard), body);
+			}
+		}
+		if (stand) {
+			const h = K.rackHeight / 2;
+			const rack = C.cuboid(0.105, h, 0.003).setRotation(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(1, 0, 0), K.tilt))
+				.setTranslation(0, lift + K.deck + h * Math.cos(K.tilt), K.rackZ + h * Math.sin(K.tilt));
+			world.createCollider(surface(rack.setMass(0.034), hard), body);
+		}
+		body.recomputeMassPropertiesFromColliders();
+	};
+	adjust(setting);
+	return {body, adjust};
 };
 
 // Only the two upper hulls carry the drum; a contact with a foot or tube

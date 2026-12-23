@@ -5,6 +5,7 @@ import {LIFT, DRIVE, CASTER} from "./drumWheels";
 import {MAT, matAnchor} from "./matDimensions";
 import {DESK, deskOutline, legPoint, legs} from "./deskDimensions";
 import {KEYBOARD as K, KeyboardSetting} from "./keyboardDimensions";
+import {BED} from "./bedDimensions";
 
 
 export const STEP = 1 / 120;
@@ -195,6 +196,41 @@ export const createDeskBody = (world: RAPIER.World, start: THREE.Vector3, orient
 			return height;
 		},
 	};
+};
+
+// Leave the spaces between pickets, under the shelf and over the mattress
+// open. The two rigid end panels have a higher crown than the long rails.
+export const createBedBody = (world: RAPIER.World, start: THREE.Vector3, orientation: THREE.Quaternion) => {
+	const {x, z, shelf, deck, mattress, wheel, rail, panel, crown, rise} = BED;
+	const body = world.createRigidBody(RAPIER.RigidBodyDesc.dynamic()
+		.setTranslation(start.x, start.y, start.z).setRotation(orientation)
+		.setLinearDamping(1.15).setAngularDamping(2.4).setCcdEnabled(true).setSleeping(true));
+	const wood = {bounce: 0.17, friction: 0.55};
+	const frame = (shape: RAPIER.ColliderDesc, mass: number) => world.createCollider(surface(shape.setMass(mass), wood), body);
+	frame(C.cuboid(x, 0.012, z).setTranslation(0, shelf + 0.014, 0), 3);
+	frame(C.cuboid(x, 0.013, z).setTranslation(0, deck - 0.013, 0), 2.4);
+	frame(C.cuboid(x, 0.03, 0.013).setTranslation(0, deck, z), 0.45);
+	for (const side of [-1, 1])
+		frame(C.cuboid(0.013, (deck - shelf) / 2, 0.011).setTranslation(side * 0.251, (deck + shelf) / 2, z), 0.05);
+	const pad = C.roundCuboid(x - 0.032, mattress / 2 - 0.01, z - 0.028, 0.01);
+	world.createCollider(surface(pad.setTranslation(0, deck + mattress / 2, 0).setMass(1.4), foam), body);
+	for (const side of [-1, 1]) {
+		frame(C.cuboid(x, 0.015, 0.014).setTranslation(0, rail - 0.015, z * side), 0.38);
+		const mid = (rail + shelf) / 2;
+		for (let i = 0; i < BED.slats; i++) {
+			const offset = (i - (BED.slats - 1) / 2) * BED.pitch;
+			frame(C.cuboid(0.014, (rail - shelf) / 2 - 0.03, 0.008).setTranslation(offset, mid, z * side), 0.085);
+		}
+		const post = x * side, high = crown - rise;
+		frame(C.cuboid(0.01, (crown - shelf) / 2, panel / 2).setTranslation(post, (crown + shelf) / 2, 0), 1.05);
+		frame(C.cuboid(0.018, 0.034, z).setTranslation(post, high - 0.01, 0), 0.29);
+		for (const end of [-1, 1]) {
+			frame(C.cuboid(0.017, (high - 0.06) / 2, 0.016).setTranslation(post, (high + 0.06) / 2, z * end), 0.38);
+			frame(C.cuboid(0.009, (high - shelf) / 2, 0.016).setTranslation(post, (high + shelf) / 2, 0.226 * end), 0.11);
+			frame(C.ball(wheel).setTranslation(post, wheel, z * end), 0.08).setFriction(0.24);
+		}
+	}
+	return body;
 };
 
 export const createPanelBody = (world: RAPIER.World, start: THREE.Vector3, orientation: THREE.Quaternion) => {

@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import type {RoomScene} from "./roomScene";
-import {createBody, createChairBodies, createDeskBody, createKeyboardBody, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP, stepWithMat} from "./roomBodies";
+import {createBedBody, createBody, createChairBodies, createDeskBody, createKeyboardBody, createPanelBody, createSlipperBody, createWorld, linkPanels, STEP, stepWithMat} from "./roomBodies";
 import type {KeyboardSetting} from "./keyboardDimensions";
 import {DEFAULT_DESK, deskHeight} from "./deskDimensions";
 import {PANELS} from "./matDimensions";
@@ -75,6 +75,8 @@ export class RoomPhysics {
 				body = createPanelBody(this.world, position, quaternion);
 				panels[index] = body;
 			}
+			else if (object.name === "bed")
+				body = createBedBody(this.world, position, quaternion);
 			else if (object === room.keyboard) {
 				this.keyboard = createKeyboardBody(this.world, position, quaternion, room.keyboard.snapshot());
 				body = this.keyboard.body;

@@ -88,7 +88,9 @@
 
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
-	import {RoomScene, CAMERA_PRESETS, DESK_POSITION, DRUM_POSITION, MAT_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {RoomScene, CAMERA_PRESETS, BED_POSITION, DESK_POSITION, DRUM_POSITION, MAT_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {createBabyBed} from "../babyRoom/models/babyBed";
+	import {BED_VIEWS} from "../babyRoom/bedViews";
 	import {EKeyboard} from "../babyRoom/models/eKeyboard";
 	import {DEFAULT_KEYBOARD} from "../babyRoom/keyboardDimensions";
 	import {KEYBOARD_VIEWS} from "../babyRoom/keyboardViews";
@@ -109,6 +111,7 @@
 
 
 	const models = {
+		bed: {create: createBabyBed, views: BED_VIEWS},
 		ekeyboard: {create: (refresh: () => void) => new EKeyboard(refresh), views: KEYBOARD_VIEWS},
 		"peanut-desk": {create: () => new PeanutDesk(), views: DESK_VIEWS},
 		mat: {create: createPlayMat, views: MAT_VIEWS},
@@ -194,6 +197,7 @@
 				this.studioModel = typeof query.model === "string" && Object.hasOwn(models, query.model) ? query.model : "sofa";
 			}
 			else {
+				this.room.addModel(createBabyBed(), {position: BED_POSITION, rotationY: Math.PI / 2});
 				this.room.addModel(new PeanutDesk(), {position: DESK_POSITION, rotationY: -0.18});
 				this.room.addKeyboard(new EKeyboard(() => this.room?.requestRender()));
 				this.room.addModel(createTigerSofa(), {position: [-1.15, 0, -0.95], rotationY: 0.55});

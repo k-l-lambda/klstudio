@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import {CASTERS, type BedState} from "./bedMotion";
 import {BACK} from "./chairDimensions";
 import {MAT, PANELS, matAnchor} from "./matDimensions";
 import {DeskSetting, validDesk} from "./deskDimensions";
@@ -45,6 +46,7 @@ export interface RoomState {
 	drum: {powered: boolean, lightPhase: number, drive: DriveState};
 	chair: ChairState;
 	desk?: DeskSetting;
+	bed?: BedState;
 	keyboard?: KeyboardSetting;
 }
 
@@ -82,6 +84,8 @@ export const readRoom = (): RoomState | null => {
 		const state: RoomState = JSON.parse(text);
 		const {bodies, drum, chair} = state;
 		if (!bodies?.["tiger-sofa"] || !bodies["kub-drum"] || !drum || !chair || !Object.values(bodies).every(validBody) || !validMat(bodies))
+			return null;
+		if (state.bed !== undefined && (typeof state.bed?.open !== "boolean" || !vector(state.bed.yaw, 2 * Math.PI, CASTERS.length)))
 			return null;
 		if (state.keyboard !== undefined && !validKeyboard(state.keyboard))
 			return null;

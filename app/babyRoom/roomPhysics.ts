@@ -44,6 +44,7 @@ export class RoomPhysics {
 	private grab: Grab | null = null;
 	private sofa: {body: RAPIER.RigidBody, ears: EarCloth[]} | null = null;
 	private drum: {object: KubDrum, body: RAPIER.RigidBody, drive: DrumDrive} | null = null;
+	private bed: ReturnType<typeof createBedBody> | null = null;
 	private keyboard: ReturnType<typeof createKeyboardBody> | null = null;
 	private desk: ReturnType<typeof createDeskBody> | null = null;
 	private chair: ReturnType<typeof createChairBodies> | null = null;
@@ -75,8 +76,11 @@ export class RoomPhysics {
 				body = createPanelBody(this.world, position, quaternion);
 				panels[index] = body;
 			}
-			else if (object.name === "bed")
-				body = createBedBody(this.world, position, quaternion);
+			else if (object === room.bed) {
+				this.bed = createBedBody(this.world, position, quaternion);
+				this.bed.restore(room.bed.motion);
+				body = this.bed.body;
+			}
 			else if (object === room.keyboard) {
 				this.keyboard = createKeyboardBody(this.world, position, quaternion, room.keyboard.snapshot());
 				body = this.keyboard.body;
@@ -270,7 +274,7 @@ export class RoomPhysics {
 			};
 		}
 		const {object, drive} = this.drum;
-		return {bodies, keyboard: this.room.keyboard?.snapshot(), desk: this.room.desk?.snapshot(), chair: this.room.chair.snapshot(), drum: {
+		return {bodies, bed: this.room.bed?.motion.snapshot(), keyboard: this.room.keyboard?.snapshot(), desk: this.room.desk?.snapshot(), chair: this.room.chair.snapshot(), drum: {
 			powered: object.powered, lightPhase: object.lightPhase, drive: drive.snapshot(),
 		}};
 	}
@@ -289,7 +293,8 @@ export class RoomPhysics {
 		const seat = this.room.chair?.pivot;
 		const angle = this.room.chair?.backAngle;
 		const swing = !!this.chair && seat && (seat.rotation.x !== this.lastAngle || angle !== this.lastRecline);
-		const rigid = swing || (this.grab && (!this.grab.ear || this.grab.ear.tension > 0)) || this.items.some(i => !i.body.isSleeping());
+		const bed = this.room.bed;
+		const rigid = bed?.motion.moving || swing || (this.grab && (!this.grab.ear || this.grab.ear.tension > 0)) || this.items.some(i => !i.body.isSleeping());
 		if (!rigid && !this.sofa?.ears.some(e => e.active))
 			return false;
 		this.remainder += this.previous ? Math.min((now - this.previous) / 1000, 8 * STEP) : STEP;
@@ -313,7 +318,17 @@ export class RoomPhysics {
 					this.pull(this.grab);
 				if (this.drum)
 					this.drum.drive.step(this.drum.object.powered, this.grab?.item.body === this.drum.body);
+				if (bed?.motion.moving && this.bed) {
+					const before = bed.motion.angle;
+					bed.motion.advance(STEP);
+					if (before !== bed.motion.angle) {
+						this.bed.setRail(bed.motion.angle);
+						this.bed.body.wakeUp();
+					}
+				}
 				stepWithMat(this.world, this.panels, moveChair);
+				if (bed)
+					this.bed?.roll(bed.motion);
 			}
 			if (this.sofa) {
 				for (const ear of this.sofa.ears) {
@@ -326,7 +341,7 @@ export class RoomPhysics {
 		if (rigid)
 			this.syncModels();
 		this.sofa?.ears.forEach(ear => ear.render());
-		const active = swing || !!this.grab || this.items.some(i => !i.body.isSleeping()) || !!this.sofa?.ears.some(e => e.active);
+		const active = !!bed?.motion.moving || swing || !!this.grab || this.items.some(i => !i.body.isSleeping()) || !!this.sofa?.ears.some(e => e.active);
 		this.previous = active ? now : 0;
 		return active;
 	}
@@ -336,6 +351,7 @@ export class RoomPhysics {
 			object.position.copy(body.translation());
 			object.quaternion.copy(body.rotation());
 		}
+		this.room.bed?.sync();
 		this.syncWheels();
 	}
 
@@ -356,6 +372,8 @@ export class RoomPhysics {
 			this.chair.recline(this.lastRecline);
 			this.chair.pivot.setRotation(this.room.chair.pivot.parent.quaternion, true);
 		}
+		if (this.room.bed)
+			this.bed?.restore(this.room.bed.motion);
 		this.sofa?.ears.forEach(ear => ear.reset());
 		this.drum?.drive.reset();
 		this.syncWheels();
@@ -375,6 +393,8 @@ export class RoomPhysics {
 		const [item] = this.items.splice(index, 1);
 		if (this.grab?.item === item)
 			this.release();
+		if (item.body === this.bed?.body)
+			this.bed = null;
 		if (item.body === this.sofa?.body)
 			this.sofa = null;
 		if (item.body === this.keyboard?.body)

@@ -34,6 +34,10 @@
 					<button v-for="(v, i) of views" :key="v.label" :class="{active: angle === i + 1}" @click="setAngle(i + 1)">{{i + 1}} {{v.label}}</button>
 				</section>
 			</template>
+			<section v-if="panelOpen && (!studioModel || studioModel === 'bed')" class="bed-tools">
+				<h3>婴儿床</h3>
+				<button :aria-pressed="String(railOpen)" @click="toggleRail">{{railOpen ? "合上护栏" : "打开护栏"}}</button>
+			</section>
 			<section v-if="panelOpen ? hasChair : hud" class="chair-tools" :class="{floating: !panelOpen}"
 				:style="!panelOpen && hud ? {left: hud.x + 'px', top: hud.y + 'px'} : {}" aria-label="摇椅控制"
 				@pointerenter="keepHud" @pointerleave="leaveHud">
@@ -76,7 +80,8 @@
 		</div>
 		<div class="toast" v-if="toast" role="status">{{toast}}</div>
 
-		<div v-if="preset === 'ekeyboard' || studioModel === 'ekeyboard'" class="hint">轻触琴键、彩色乐器和蓝色按钮 · 控制面板可拆装琴腿和谱架</div>
+		<div v-if="preset === 'bed' || studioModel === 'bed'" class="hint">轻触活动护栏或插槽开合 · 拖动床架移动</div>
+		<div v-else-if="preset === 'ekeyboard' || studioModel === 'ekeyboard'" class="hint">轻触琴键、彩色乐器和蓝色按钮 · 控制面板可拆装琴腿和谱架</div>
 		<div v-else-if="preset === 'peanut-desk' || studioModel === 'peanut-desk'" class="hint">展开控制面板可拆装延长段、调节脚套高度</div>
 		<div v-else-if="preset === 'mat' && !studioModel" class="hint">提起外沿向内翻折 · 拉起中缝拱起垫面</div>
 		<div v-else-if="showChair && !studioModel" class="hint">悬停或轻触右上方电源面板显示控制 · 拖动座椅或挂件</div>
@@ -145,6 +150,7 @@
 				attached: true,
 				angle: 0,
 				matFold: 0,
+				railOpen: false,
 				keyboard: {...DEFAULT_KEYBOARD},
 				desk: {...DEFAULT_DESK},
 				lastNotch: DESK.last,
@@ -220,6 +226,11 @@
 				}
 				const saved = readRoom();
 				if (saved) {
+					if (saved.bed) {
+						this.room.bed!.motion.restore(saved.bed);
+						this.room.bed!.sync();
+						this.railOpen = saved.bed.open;
+					}
 					if (saved.keyboard) {
 						this.keyboard = saved.keyboard;
 						this.room.adjustKeyboard(this.keyboard);
@@ -269,6 +280,11 @@
 					this.desk = setting;
 					this.adjustDesk();
 				}
+			}
+			if (this.room.bed && (query.gate === "0" || query.gate === "1")) {
+				this.railOpen = query.gate === "1";
+				this.room.bed.motion.pose(this.railOpen);
+				this.room.bed.sync();
 			}
 			if (this.room.keyboard && (query.legs !== undefined || query.stand !== undefined)) {
 				if (query.legs === "1" || query.legs === "0")
@@ -418,6 +434,12 @@
 				this.updateHud(event, hit);
 				if (!hit)
 					return;
+				// A tap toggles the gate. Let the physics grab (or studio orbit)
+				// handle drags on the same surface as it did on a fixed rail.
+				if (hit.kind === "bed-rail") {
+					this.press = {id: event.pointerId, x: event.clientX, y: event.clientY, hit};
+					return;
+				}
 				if (hit.kind === "keyboard") {
 					const message = this.room.keyboard?.play(hit.key);
 					if (message)
@@ -450,6 +472,8 @@
 				if (start.id !== event.pointerId)
 					return;
 				const hit = start.hit;
+				if (hit.kind === "bed-rail" && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 9)
+					this.press = null;
 				if (hit.kind === "swing")
 					this.room?.chair?.drag(hit.angle + (event.clientX - start.x) * hit.axis.x + (event.clientY - start.y) * hit.axis.y);
 				else if (hit.kind === "toy")
@@ -481,10 +505,20 @@
 				this.cancelControl(event);
 				if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 9)
 					return;
-				if (press.hit.kind === "drum-power")
+				if (press.hit.kind === "bed-rail")
+					this.toggleRail();
+				else if (press.hit.kind === "drum-power")
 					this.togglePower();
 				else if (press.hit.kind === "chair-power")
 					this.toggleRocking();
+			},
+
+			toggleRail (): void {
+				if (!this.room?.bed)
+					return;
+				this.railOpen = !this.railOpen;
+				this.room.bed.motion.open = this.railOpen;
+				this.room.requestRender();
 			},
 
 			togglePower (): void {
@@ -539,6 +573,7 @@
 				this.recline = BACK.neutral;
 				this.desk = {...DEFAULT_DESK};
 				this.keyboard = {...DEFAULT_KEYBOARD};
+				this.railOpen = false;
 				this.room?.resetModels();
 				this.setPreset("play");
 				this.saveRoom();
@@ -599,6 +634,7 @@
 						this.attached = true;
 						this.recline = BACK.neutral;
 						this.room.clearModels();
+						this.railOpen = false;
 						this.matFold = 0;
 						this.desk = {...DEFAULT_DESK};
 						// The mat references use diffuse light; keep contact AO but omit
@@ -621,6 +657,7 @@
 					values.push(n(roll, 3));
 				const query = {...this.$route.query, cam: values.join(","), view: !this.studioModel && this.showChair ? "rocking-chair" : undefined, angle: undefined,
 					model: this.views.length ? this.studioModel : undefined,
+					gate: this.room?.bed ? String(Number(this.railOpen)) : undefined,
 					legs: this.room?.keyboard ? String(Number(this.keyboard.legs)) : undefined,
 					stand: this.room?.keyboard ? String(Number(this.keyboard.stand)) : undefined,
 					matFold: this.matFold ? "1" : undefined,

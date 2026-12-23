@@ -4,6 +4,7 @@ import {MAT, PANELS} from "./matDimensions";
 import {DESK, legs} from "./deskDimensions";
 import {KEYBOARD} from "./keyboardDimensions";
 import {BED} from "./bedDimensions";
+import {BedMotion, CASTERS, HINGE, TRAIL} from "./bedMotion";
 
 // One local frame per moving volume, in metres. The cradle and backrest
 // share the stand's receiver ID so the chair never shadows itself twice.
@@ -33,6 +34,8 @@ const occlusion = `
 	uniform int aoOwner;
 	uniform vec2 aoRoom;
 	uniform float aoDeskHeight;
+	uniform vec2 aoWheel[4];
+	uniform vec2 aoRail;
 
 	float contactAO(vec3 v, vec3 n, float r, float reach) {
 		float gap = max(0.0, length(v) - r);
@@ -106,13 +109,15 @@ const occlusion = `
 	}
 	float bedAO(vec3 p, vec3 n) {
 		vec2 corner = (step(vec2(0.0), p.xz) * 2.0 - 1.0) * vec2(${BED.x}, ${BED.z});
-		vec3 caster = vec3(corner.x, ${BED.wheel}, corner.y);
+		vec2 axle = p.x < 0.0 ? (p.z < 0.0 ? aoWheel[0] : aoWheel[1]) : (p.z < 0.0 ? aoWheel[2] : aoWheel[3]);
+		vec3 caster = vec3(axle.x, ${BED.wheel}, axle.y);
 		float wheel = ballAO(p, n, vec4(caster, ${BED.wheel}));
 		float post = rodAO(p, n, caster, vec3(corner.x, ${BED.crown - BED.rise}, corner.y), 0.019);
 		float end = blockAO(p - vec3(corner.x, 0.57, 0.0), n, vec3(0.012, 0.36, ${BED.panel / 2}), 0.009, 0.14);
 		float base = blockAO(p - vec3(0.0, ${BED.shelf + 0.015}, 0.0), n, vec3(${BED.x}, 0.015, ${BED.z}), 0.014, 0.35);
 		float pad = blockAO(p - vec3(0.0, ${BED.deck + 0.01}, 0.0), n, vec3(${BED.x}, 0.036, ${BED.z}), 0.022, 0.16);
-		float rail = blockAO(p - vec3(0.0, ${BED.rail - 0.015}, corner.y), n, vec3(${BED.x}, 0.015, 0.014), 0.012, 0.09);
+		vec2 bar = p.z > 0.0 ? aoRail : vec2(${BED.rail - 0.015}, -${BED.z});
+		float rail = blockAO(p - vec3(0.0, bar), n, vec3(${BED.x}, 0.015, 0.014), 0.012, 0.09);
 		return max(max(wheel, post), max(max(base, pad), max(end, rail)));
 	}
 	float roomVisibility(vec3 worldNormal) {
@@ -187,6 +192,8 @@ export class RoomOcclusion {
 	private readonly sources = new Map<number, THREE.Object3D>();
 	private readonly materials = new WeakMap<THREE.Material, Map<number, THREE.Material>>();
 	private readonly deskHeight = {value: 0};
+	private readonly wheels = CASTERS.map(() => new THREE.Vector2());
+	private readonly rail = new THREE.Vector2();
 	private readonly bounds = new THREE.Vector2();
 	private readonly room: THREE.Vector2;
 
@@ -223,7 +230,13 @@ export class RoomOcclusion {
 
 	// Three updates matrixWorld before scene.onBeforeRender. Strip internal
 	// millimetre scales so every shader uses the same metre-space radii.
-	update (studio: boolean, height: number): void {
+	update (studio: boolean, height: number, bed?: BedMotion): void {
+		if (bed) {
+			this.rail.set(BED.rail - 0.015, BED.z).rotateAround({x: HINGE.y, y: HINGE.z}, bed.angle);
+			bed.wheels.forEach(({yaw}, i) => {
+				this.wheels[i].set(CASTERS[i].x + TRAIL * Math.sin(yaw), CASTERS[i].z + TRAIL * Math.cos(yaw));
+			});
+		}
 		this.deskHeight.value = height;
 		if (studio)
 			this.bounds.set(99, 99);
@@ -259,6 +272,8 @@ export class RoomOcclusion {
 			shader.uniforms.aoFrames = {value: this.inverse};
 			shader.uniforms.aoOwner = {value: owner};
 			shader.uniforms.aoDeskHeight = this.deskHeight;
+			shader.uniforms.aoWheel = {value: this.wheels};
+			shader.uniforms.aoRail = {value: this.rail};
 			shader.uniforms.aoRoom = {value: this.bounds};
 			shader.vertexShader = "varying vec3 aoPosition;\n" + shader.vertexShader.replace("#include <project_vertex>", `
 				#include <project_vertex>

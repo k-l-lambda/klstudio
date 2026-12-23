@@ -6,6 +6,7 @@ import {MAT, matAnchor} from "./matDimensions";
 import {DESK, deskOutline, legPoint, legs} from "./deskDimensions";
 import {KEYBOARD as K, KeyboardSetting} from "./keyboardDimensions";
 import {BED} from "./bedDimensions";
+import {BedMotion, CASTERS, HINGE, TRAIL} from "./bedMotion";
 
 
 export const STEP = 1 / 120;
@@ -209,28 +210,97 @@ export const createBedBody = (world: RAPIER.World, start: THREE.Vector3, orienta
 	const frame = (shape: RAPIER.ColliderDesc, mass: number) => world.createCollider(surface(shape.setMass(mass), wood), body);
 	frame(C.cuboid(x, 0.012, z).setTranslation(0, shelf + 0.014, 0), 3);
 	frame(C.cuboid(x, 0.013, z).setTranslation(0, deck - 0.013, 0), 2.4);
-	frame(C.cuboid(x, 0.03, 0.013).setTranslation(0, deck, z), 0.45);
+	const moving: {collider: RAPIER.Collider, local: THREE.Vector3}[] = [];
+	const wheels: RAPIER.Collider[] = [];
+	const hinge = new THREE.Vector3(0, HINGE.y, HINGE.z);
+	const gate = (shape: RAPIER.ColliderDesc, mass: number, offset: number, y: number) => {
+		const collider = frame(shape.setTranslation(offset, y, z), mass);
+		moving.push({collider, local: new THREE.Vector3(offset, y, z).sub(hinge)});
+	};
+	frame(C.cuboid(x, 0.015, 0.013).setTranslation(0, deck - 0.015, z), 0.22);
+	gate(C.cuboid(x - 0.018, 0.015, 0.013), 0.23, 0, deck + 0.015);
+	gate(C.cuboid(x - 0.044, 0.015, 0.014), 0.38, 0, rail - 0.015);
 	for (const side of [-1, 1])
 		frame(C.cuboid(0.013, (deck - shelf) / 2, 0.011).setTranslation(side * 0.251, (deck + shelf) / 2, z), 0.05);
 	const pad = C.roundCuboid(x - 0.032, mattress / 2 - 0.01, z - 0.028, 0.01);
 	world.createCollider(surface(pad.setTranslation(0, deck + mattress / 2, 0).setMass(1.4), foam), body);
+	frame(C.cuboid(x, 0.015, 0.014).setTranslation(0, rail - 0.015, -z), 0.38);
+	for (let i = 0; i < BED.slats; i++) {
+		const offset = (i - (BED.slats - 1) / 2) * BED.pitch;
+		frame(C.cuboid(0.014, (rail - shelf) / 2 - 0.03, 0.008).setTranslation(offset, (rail + shelf) / 2, -z), 0.085);
+		frame(C.cuboid(0.014, (deck - shelf) / 2 - 0.03, 0.008).setTranslation(offset, (deck + shelf) / 2, z), 0.041);
+		gate(C.cuboid(0.014, (rail - deck) / 2 - 0.03, 0.008), 0.044, offset, (rail + deck) / 2);
+	}
 	for (const side of [-1, 1]) {
-		frame(C.cuboid(x, 0.015, 0.014).setTranslation(0, rail - 0.015, z * side), 0.38);
-		const mid = (rail + shelf) / 2;
-		for (let i = 0; i < BED.slats; i++) {
-			const offset = (i - (BED.slats - 1) / 2) * BED.pitch;
-			frame(C.cuboid(0.014, (rail - shelf) / 2 - 0.03, 0.008).setTranslation(offset, mid, z * side), 0.085);
-		}
 		const post = x * side, high = crown - rise;
 		frame(C.cuboid(0.01, (crown - shelf) / 2, panel / 2).setTranslation(post, (crown + shelf) / 2, 0), 1.05);
 		frame(C.cuboid(0.018, 0.034, z).setTranslation(post, high - 0.01, 0), 0.29);
 		for (const end of [-1, 1]) {
 			frame(C.cuboid(0.017, (high - 0.06) / 2, 0.016).setTranslation(post, (high + 0.06) / 2, z * end), 0.38);
 			frame(C.cuboid(0.009, (high - shelf) / 2, 0.016).setTranslation(post, (high + shelf) / 2, 0.226 * end), 0.11);
-			frame(C.ball(wheel).setTranslation(post, wheel, z * end), 0.08).setFriction(0.24);
 		}
 	}
-	return body;
+	const point = new THREE.Vector3(), axis = new THREE.Vector3(1, 0, 0), rotation = new THREE.Quaternion();
+	const wheelPoint = (i: number, yaw: number) => point.set(CASTERS[i].x + TRAIL * Math.sin(yaw), wheel, CASTERS[i].z + TRAIL * Math.cos(yaw));
+	for (const [i, mount] of CASTERS.entries()) {
+		const p = wheelPoint(i, mount.yaw);
+		const contact = frame(C.ball(wheel).setTranslation(p.x, p.y, p.z), 0.08);
+		contact.setFriction(0.1);
+		contact.setFrictionCombineRule(RAPIER.CoefficientCombineRule.Min);
+		wheels.push(contact);
+	}
+	const setRail = (angle: number) => {
+		rotation.setFromAxisAngle(axis, angle);
+		for (const {collider, local} of moving) {
+			collider.setRotationWrtParent(rotation);
+			collider.setTranslationWrtParent(point.copy(local).applyQuaternion(rotation).add(hinge));
+		}
+	};
+	const restore = (motion: BedMotion) => {
+		setRail(motion.angle);
+		wheels.forEach((c, i) => c.setTranslationWrtParent(wheelPoint(i, motion.wheels[i].yaw)));
+		world.propagateModifiedBodyPositionsToColliders();
+	};
+	// Contact velocity at each swivel includes the bed's angular motion.
+	// A lifted wheel does not turn to follow a drag through the air.
+	const velocity = new THREE.Vector3(), omega = new THREE.Vector3(), centre = new THREE.Vector3();
+	const supportSpeed = new THREE.Vector3(), arm = new THREE.Vector3();
+	const roll = (motion: BedMotion) => {
+		if (body.isSleeping())
+			return;
+		rotation.copy(body.rotation()).invert();
+		velocity.copy(body.linvel()).applyQuaternion(rotation);
+		omega.copy(body.angvel()).applyQuaternion(rotation);
+		centre.copy(body.localCom());
+		for (const [i, collider] of wheels.entries()) {
+			let load = 0;
+			supportSpeed.set(0, 0, 0);
+			world.contactPairsWith(collider, other => {
+				world.contactPair(collider, other, (m, flipped) => {
+					if (m.normal().y * (flipped ? 1 : -1) < 0.7 || !m.numContacts() || !m.numSolverContacts() || m.contactImpulse(0) <= load)
+						return;
+					load = m.contactImpulse(0);
+					// The mat under a caster may move with it or slide out.
+					const support = other.parent();
+					if (support) {
+						arm.copy(m.solverContactPoint(0)).sub(support.worldCom());
+						supportSpeed.copy(support.angvel()).cross(arm).add(support.linvel()).applyQuaternion(rotation);
+					}
+					else
+						supportSpeed.set(0, 0, 0);
+				});
+			});
+			if (!load)
+				continue;
+			const mount = CASTERS[i], yaw = motion.wheels[i].yaw;
+			arm.set(mount.x, wheel, mount.z).sub(centre);
+			point.crossVectors(omega, arm).add(velocity).sub(supportSpeed);
+			motion.roll(i, point.x, point.z, omega.y, STEP);
+			if (yaw !== motion.wheels[i].yaw)
+				collider.setTranslationWrtParent(wheelPoint(i, motion.wheels[i].yaw));
+		}
+	};
+	return {body, setRail, roll, restore};
 };
 
 export const createPanelBody = (world: RAPIER.World, start: THREE.Vector3, orientation: THREE.Quaternion) => {

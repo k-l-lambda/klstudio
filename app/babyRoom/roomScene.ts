@@ -11,6 +11,7 @@ import {RoomOcclusion} from "./roomOcclusion";
 import {BACK} from "./chairDimensions";
 import {MAT, PANELS} from "./matDimensions";
 import {DEFAULT_DESK, DeskSetting} from "./deskDimensions";
+import type {BabyBed} from "./models/babyBed";
 import type {PeanutDesk} from "./models/peanutDesk";
 import type {EKeyboard} from "./models/eKeyboard";
 import {DEFAULT_KEYBOARD, KEYBOARD, KeyboardSetting} from "./keyboardDimensions";
@@ -47,7 +48,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
 	{name: "play", label: "互动", minAspect: 0.98, position: [-0.19, 2.28, 2.46], target: [-0.37, 0.12, 0.07]},
 	// Model presets are relative to the current object origin, not its startup position.
-	{name: "bed", model: "bed", label: "婴儿床", fov: 37, minAspect: 1.15, alignYaw: true, position: [-1.24, 1.18, 1.75], target: [0, 0.47, 0]},
+	{name: "bed", model: "bed", label: "婴儿床", fov: 37, minAspect: 1.15, alignYaw: true, position: [-1.36, 1.21, 1.91], target: [0, 0.436, 0]},
 	{name: "ekeyboard", model: "ekeyboard", label: "电子琴", fov: 40, minAspect: 1.44, alignYaw: true, position: [0.064, 0.369, 0.361], target: [0, 0.048, -0.015]},
 	{name: "peanut-desk", model: "peanut-desk", label: "花生桌", fov: 40, minAspect: 1.1, alignYaw: true, position: [-0.38, 0.8, 1.14], target: [0, 0.275, -0.02]},
 	{name: "mat", model: "mat", label: "游戏垫", minAspect: 1.15, position: [0.26, 1.25, 2.04], target: [0, 0.12, 0]},
@@ -59,7 +60,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 ];
 
 
-export type RoomControl = {kind: "chair-power" | "chair-panel" | "drum-power"}
+export type RoomControl = {kind: "chair-power" | "chair-panel" | "drum-power" | "bed-rail"}
 	| {kind: "keyboard", key: THREE.Object3D}
 	| {kind: "swing", axis: THREE.Vector2, angle: number}
 	| {kind: "toy", index: number, plane: THREE.Plane, offset: THREE.Vector3};
@@ -104,11 +105,13 @@ export class RoomScene {
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
+	bed: BabyBed | null = null;
+	private railFrame = 0;
 	keyboard: EKeyboard | null = null;
 	desk: PeanutDesk | null = null;
 	chair: RockingChair | null = null;
 	private readonly pointer = new THREE.Raycaster();
-	private hovered: "chair-power" | "drum-power" | null = null;
+	private hovered: "chair-power" | "drum-power" | "bed-rail" | null = null;
 	private followDrum = false;
 	private readonly lastDrumPosition = new THREE.Vector3();
 	private renderPending = false;
@@ -147,7 +150,7 @@ export class RoomScene {
 		this.buildLights();
 		this.buildShell();
 		this.ao.add(this.shell);
-		this.scene.onBeforeRender = () => this.ao.update(!this.shell.visible, this.desk?.height ?? 0);
+		this.scene.onBeforeRender = () => this.ao.update(!this.shell.visible, this.desk?.height ?? 0, this.bed?.motion);
 		// the environment map is for reflections on models; the shell is lit by the lights
 		this.shell.traverse(o => {
 			const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
@@ -291,6 +294,8 @@ export class RoomScene {
 			});
 		}
 		this.ao.add(object);
+		if (object.name === "bed")
+			this.bed = object as BabyBed;
 		if (object.name === "ekeyboard")
 			this.keyboard = object as EKeyboard;
 		if (object.name === "peanut-desk")
@@ -320,6 +325,10 @@ export class RoomScene {
 
 	removeModel (object: THREE.Object3D): void {
 		this.hoverPower(null);
+		if (object === this.bed) {
+			this.bed = null;
+			this.railFrame = 0;
+		}
 		if (object === this.keyboard) {
 			this.keyboard.dispose();
 			this.keyboard = null;
@@ -444,7 +453,8 @@ export class RoomScene {
 	pickControl (x: number, y: number, hover = false): RoomControl | null {
 		this.cast(x, y);
 		const ray = this.pointer;
-		if (hover && !(this.drum && ray.intersectObject(this.drum.powerKey).length)
+		if (hover && !(this.bed && (ray.intersectObject(this.bed.parts.hinge, true).length || ray.intersectObjects(this.bed.parts.keepers, true).length))
+			&& !(this.drum && ray.intersectObject(this.drum.powerKey).length)
 			&& !(this.chair && (ray.intersectObject(this.chair.powerKey).length || ray.intersectObject(this.chair.controlPanel).length)))
 			return null;
 		const hit = ray.intersectObjects(this.models.children, true).find(h => {
@@ -456,6 +466,8 @@ export class RoomScene {
 		});
 		if (!hit)
 			return null;
+		if (this.bed && (this.bed.parts.hinge.getObjectById(hit.object.id) || this.bed.parts.keepers.some(k => k.getObjectById(hit.object.id))))
+			return {kind: "bed-rail"};
 		if (!hover && this.keyboard) {
 			for (let key = hit.object; key; key = key.parent) {
 				if (key.userData.note !== undefined || key.userData.pad !== undefined)
@@ -491,7 +503,7 @@ export class RoomScene {
 
 
 	hoverPower (control: RoomControl | null): void {
-		const key = control?.kind === "chair-power" || control?.kind === "drum-power" ? control.kind : null;
+		const key = control?.kind === "chair-power" || control?.kind === "drum-power" || control?.kind === "bed-rail" ? control.kind : null;
 		if (key === this.hovered)
 			return;
 		this.hovered = key;
@@ -523,6 +535,8 @@ export class RoomScene {
 	}
 
 	resetModels (): void {
+		this.bed?.motion.restore();
+		this.bed?.sync();
 		this.keyboard?.resetSound();
 		this.adjustKeyboard(DEFAULT_KEYBOARD);
 		this.adjustDesk(DEFAULT_DESK);
@@ -673,6 +687,12 @@ export class RoomScene {
 			if (follow)
 				this.lastDrumPosition.copy(this.drum.position);
 			const rocking = this.chair?.advance(now);
+			// Studio views have no Rapier world, but use the same latch sequence.
+			if (!this.physics && this.bed?.motion.moving) {
+				this.bed.motion.advance(this.railFrame ? Math.min((now - this.railFrame) / 1000, 0.08) : 0);
+				this.railFrame = this.bed.motion.moving ? now : 0;
+				this.bed.sync();
+			}
 			const moving = this.physics?.advance(now);
 			if (follow) {
 				const delta = this.lastDrumPosition.sub(this.drum.position).setY(0);
@@ -681,7 +701,7 @@ export class RoomScene {
 			}
 			if (this.drum?.powered)
 				this.drum.illuminate(now);
-			if (rocking || moving || this.drum?.powered)
+			if (rocking || moving || this.bed?.motion.moving || this.drum?.powered)
 				this.requestRender();
 			this.renderer.render(this.scene, this.camera);
 			if (this.studioWarmup > 0) {

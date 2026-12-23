@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import {RoundedBoxGeometry} from "three/examples/jsm/geometries/RoundedBoxGeometry";
 import {BED} from "../bedDimensions";
+import {BedMotion, CASTERS, HINGE, TRAIL} from "../bedMotion";
 import {batch, group, Material, mesh, rod, surface, XYZ} from "./rockerParts";
 import {giraffePrint} from "./bedPrint";
 
@@ -79,22 +80,30 @@ const screw = (parent: THREE.Group, f: Paint, x: number, y: number, z: number) =
 		box(parent, f.slot, [x, y, z + 1.12], [4.2, 0.93, 0.3], 0.12).rotation.z = angle;
 };
 
-const caster = (parent: THREE.Group, f: Paint, x: number, yaw: number) => {
-	const wheel = group(parent, "swivel", x, 0, 0);
-	wheel.rotation.y = yaw;
+const caster = (parent: THREE.Group, f: Paint, x: number, z: number) => {
+	const wheel = group(parent, "swivel", x * 1000, 0, z * 1000);
 	rod(wheel, f.bolt, [0, 44, 0], [0, 68, 0], 5);
 	rod(wheel, f.fork, [0, 47, 0], [0, 54, 0], 11);
-	box(wheel, f.fork, [0, 40, 5], [10, 30, 27], 4).rotation.x = -0.42;
+	box(wheel, f.fork, [0, 40, 7], [10, 32, 26], 4).rotation.x = -0.54;
+	box(wheel, f.fork, [0, 48, -18], [18, 4.5, 22], 2).rotation.x = -0.3;
+	batch(wheel);
 	const radius = BED.wheel * 1000;
+	const axle = group(wheel, "axle", 0, radius, TRAIL * 1000);
 	for (const s of sides) {
 		const disc = (a: number, b: number, r: number, material: Material) =>
-			rod(wheel, material, [s * a, radius, 9], [s * b, radius, 9], r);
+			rod(axle, material, [s * a, 0, 0], [s * b, 0, 0], r);
 		disc(5, 19, radius, f.tyre);
 		disc(18, 20, radius - 3, f.fork);
 		disc(20, 20.8, radius - 5, f.hub);
 		disc(20.8, 21.3, 5.4, f.inset);
+		// Recessed dimples make rolling distinct from swivel motion.
+		for (let j = 0; j < 3; j++) {
+			const a = j * 2 * Math.PI / 3, dy = 16 * Math.cos(a), dz = 16 * Math.sin(a);
+			rod(axle, f.fork, [s * 20.7, dy, dz], [s * 21, dy, dz], 2.1);
+		}
 	}
-	box(wheel, f.fork, [0, 48, -18], [18, 4.5, 22], 2).rotation.x = -0.3;
+	batch(axle);
+	return {wheel, axle};
 };
 
 const endBoard = (parent: THREE.Group, f: Paint, side: number) => {
@@ -124,39 +133,42 @@ const endBoard = (parent: THREE.Group, f: Paint, side: number) => {
 		for (const y of [shelf + 16, deck - 25, rail - 17])
 			screw(end, f, x, y, 17);
 		box(end, f.trim, [s * 304, deck - 23, 0], [22, 45, 26], 4);
-		caster(end, f, x, side * 0.75 + s * 0.28);
 	}
 };
 
-const sideRails = (parent: THREE.Group, f: Paint, side: number) => {
+const sideRails = (parent: THREE.Group, moving: THREE.Group, f: Paint, side: number) => {
 	const frame = group(parent, "long-rail", 0, 0, Z * side);
 	frame.rotation.y = side === 1 ? 0 : Math.PI;
-	const span = 2 * X - 34;
-	box(frame, f.edge, [0, rail - 15, 0], [span, 30, 27], 3.2);
-	box(frame, f.trim, [0, rail - 2, 0], [span - 4, 6, 29], 2.8);
-	box(frame, f.wood, [0, shelf + 15, 0], [span, 30, 22], 2.5);
+	const upper = side > 0 ? moving : frame;
+	const span = 2 * X - (side > 0 ? 92 : 34);
+	box(upper, f.edge, [0, rail - 15, 0], [span, 30, 27], 3.2);
+	box(upper, f.trim, [0, rail - 2, 0], [span - 4, 6, 29], 2.8);
+	box(frame, f.wood, [0, shelf + 15, 0], [2 * X - 34, 30, 22], 2.5);
 	// The room photo shows the continuous side. The product views show
 	// a split rail with two brass hinge barrels and a recessed lower gate.
 	for (let i = 0; i < BED.slats; i++) {
 		const x = (i - (BED.slats - 1) / 2) * BED.pitch * 1000;
-		picket(frame, f, x, side > 0 ? deck + 28 : shelf + 28, rail - 28);
+		picket(upper, f, x, side > 0 ? deck + 28 : shelf + 28, rail - 28);
 		if (side > 0) {
 			const inner = Math.abs(x) < 240;
 			picket(frame, f, x, shelf + (inner ? 55 : 28), deck - (inner ? 56 : 30));
 		}
 	}
 	if (side > 0) {
-		box(frame, f.wood, [0, deck + 15, 0], [span, 29, 24], 2);
-		box(frame, f.joint, [0, deck, 0], [span, 2, 19], 0.7);
-		box(frame, f.wood, [0, deck - 16, -4], [span, 30, 32], 2);
+		box(upper, f.wood, [0, deck + 15, 0], [2 * X - 38, 29, 24], 2);
+		box(frame, f.joint, [0, deck, 0], [2 * X - 38, 2, 19], 0.7);
+		box(frame, f.wood, [0, deck - 16, -4], [2 * X - 38, 30, 32], 2);
 		box(frame, f.wood, [0, deck - 44, -2], [484, 26, 19], 2);
 		box(frame, f.wood, [0, shelf + 43, -2], [484, 26, 19], 2);
 		const brass = surface("#b1935f", 0.32, 0.6);
 		for (const s of sides) {
 			box(frame, f.trim, [s * 251, (shelf + deck) / 2, 0], [25, deck - shelf - 58, 22], 2);
-			rod(frame, brass, [s * 336, deck, 12], [s * 402, deck, 12], 2.9);
+			const pivot = HINGE.z * 1000 - Z;
+			rod(frame, brass, [s * 336, deck, pivot], [s * 402, deck, pivot], 3.4);
+			box(upper, brass, [s * 369, deck + 9, 14], [42, 18, 5], 1);
+			box(frame, brass, [s * 369, deck - 9, 14], [62, 18, 5], 1);
 			for (const dx of [348, 390])
-				rod(frame, f.slot, [s * dx, deck, 12], [s * (dx + 1.4), deck, 12], 3);
+				rod(frame, f.slot, [s * dx, deck, pivot], [s * (dx + 1.4), deck, pivot], 3.5);
 		}
 	}
 	else {
@@ -165,10 +177,12 @@ const sideRails = (parent: THREE.Group, f: Paint, side: number) => {
 	}
 	for (const s of sides) {
 		const x = s * (X - 31);
-		box(frame, f.trim, [x, rail - 15, 0], [33, 35, 31], 4);
-		box(frame, f.trim, [x + 9 * s, rail - 31, 0], [14, 34, 30], 3);
-		box(frame, f.joint, [x - s * 8, rail - 15, 15.5], [12, 9, 1.1], 0.5);
-		screw(frame, f, x - s * 8, rail - 15, 16);
+		const cap = s * (span / 2 - 9);
+		box(upper, f.trim, [cap, rail - 15, 0], [26, 35, 31], 4);
+		box(upper, f.trim, [cap + 6 * s, rail - 31, 0], [14, 34, 30], 3);
+		screw(upper, f, cap - s * 5, rail - 15, 16);
+		if (side > 0)
+			rod(upper, f.bolt, [s * 555, rail - 15, 0], [s * 579, rail - 15, 0], 5);
 		screw(frame, f, x + s * 5, shelf + 16, 11);
 		box(frame, f.bolt, [x, deck - 23, -8], [26, 5, 24], 1.5);
 	}
@@ -241,15 +255,35 @@ const makeMattress = (parent: THREE.Group) => {
 	}
 };
 
-export const createBabyBed = (): THREE.Group => {
-	const root = new THREE.Group(), f = paints();
-	root.name = "bed";
+// Two cheeks around the rail pin, open toward +Z when unlocked. Rotate
+// around the shaft fixed to the inside of each end post, not the hinge.
+const keeper = (parent: THREE.Group, f: Paint, side: number) => {
+	const latch = group(parent, "rail-keeper", side * 572, rail - 15, Z);
+	rod(latch, f.trim, [side * 9, 0, 0], [side * 14, 0, 0], 15);
+	const u = new THREE.Shape();
+	u.moveTo(-22, 12);
+	u.lineTo(0, 12);
+	u.absarc(0, 0, 12, Math.PI / 2, -Math.PI / 2, true);
+	u.lineTo(-22, -12);
+	u.quadraticCurveTo(-25, -9, -22, -6.5);
+	u.lineTo(0, -6.5);
+	u.absarc(0, 0, 6.5, -Math.PI / 2, Math.PI / 2, false);
+	u.lineTo(-22, 6.5);
+	u.quadraticCurveTo(-25, 9, -22, 12);
+	const shape = new THREE.ExtrudeGeometry(u, {depth: 18, bevelSize: 0.6, bevelThickness: 0.65, bevelSegments: 3});
+	mesh(latch, f.edge, shape.translate(0, 0, -9).rotateY(Math.PI / 2));
+	return latch;
+};
+
+const build = (root: THREE.Group) => {
+	const f = paints();
 	const frame = group(root, "painted-frame");
 	frame.scale.setScalar(0.001);
+	const upper = new THREE.Group();
 	f.slat.vertexColors = true;
 	for (const side of sides) {
 		endBoard(frame, f, side);
-		sideRails(frame, f, side);
+		sideRails(frame, upper, f, side);
 	}
 	// The lower deck is shaded by the mattress platform. Darken its inside
 	// corners and leave the open outer edges brighter.
@@ -277,5 +311,39 @@ export const createBabyBed = (): THREE.Group => {
 		face.rotation.y = side * Math.PI / 2;
 		face.name = "giraffe-print";
 	}
-	return root;
+	// Batch only within each rigid subassembly so the hinge, locks and
+	// wheel axes remain independent of the painted frame.
+	batch(upper);
+	const hinge = group(frame, "bed-hinge", 0, HINGE.y * 1000, HINGE.z * 1000);
+	upper.name = "drop-rail";
+	upper.position.set(0, -deck, Z - HINGE.z * 1000);
+	hinge.add(upper);
+	const keepers = sides.map(s => keeper(frame, f, s));
+	const casters = CASTERS.map(({x, z}) => caster(frame, f, x, z));
+	return {hinge, keepers, casters};
 };
+
+export class BabyBed extends THREE.Group {
+	declare name: string;
+	readonly motion = new BedMotion();
+	readonly parts: ReturnType<typeof build>;
+
+	constructor () {
+		super();
+		this.name = "bed";
+		this.parts = build(this);
+		this.sync();
+	}
+
+	sync (): void {
+		this.parts.hinge.rotation.x = this.motion.angle;
+		for (const keeper of this.parts.keepers)
+			keeper.rotation.x = this.motion.latch;
+		this.parts.casters.forEach(({wheel, axle}, i) => {
+			wheel.rotation.y = this.motion.wheels[i].yaw;
+			axle.rotation.x = this.motion.wheels[i].spin;
+		});
+	}
+}
+
+export const createBabyBed = () => new BabyBed();

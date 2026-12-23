@@ -33,6 +33,13 @@ try {
 	assert(writeRoom(sample));
 	const saved = readRoom();
 	assert.deepEqual(saved, sample, "snapshots without slippers or a desk remain usable");
+	const withBed = {...sample, bed: {open: true, yaw: [0, -0.8, 1.25, Math.PI]}};
+	assert(writeRoom(withBed));
+	assert.deepEqual(readRoom(), withBed);
+	for (const yaw of [[0, 0, 0], [8, 0, 0, 0]]) {
+		raw = JSON.stringify({...sample, bed: {open: false, yaw}});
+		assert.equal(readRoom(), null, "invalid caster angles");
+	}
 	const withKeys = {...sample, keyboard: {legs: true, stand: false}, bodies: {...sample.bodies, ekeyboard: body}};
 	assert(writeRoom(withKeys));
 	assert.deepEqual(readRoom(), withKeys);

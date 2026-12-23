@@ -3,10 +3,11 @@ import {CASTER, DRIVE, LIFT} from "./drumWheels";
 import {MAT, PANELS} from "./matDimensions";
 import {DESK, legs} from "./deskDimensions";
 import {KEYBOARD} from "./keyboardDimensions";
+import {BED} from "./bedDimensions";
 
 // One local frame per moving volume, in metres. The cradle and backrest
 // share the stand's receiver ID so the chair never shadows itself twice.
-const frames = [...PANELS, "left-slipper", "right-slipper", "tiger-sofa", "kub-drum", "peanut-desk", "rocking-chair", "cradle", "backrest", "ekeyboard", "keyboard-housing"];
+const frames = [...PANELS, "left-slipper", "right-slipper", "tiger-sofa", "kub-drum", "peanut-desk", "rocking-chair", "cradle", "backrest", "ekeyboard", "keyboard-housing", "bed"];
 const id = (name: string) => frames.indexOf(name);
 const visible = (object: THREE.Object3D): boolean => {
 	for (let p = object; p; p = p.parent) {
@@ -103,6 +104,17 @@ const occlusion = `
 		bar = max(bar, blockAO(p - vec3(0.0, 0.074, -0.042), n, vec3(0.255, 0.015, 0.021), 0.014, 0.08));
 		return max(max(front, runner), max(stand, bar));
 	}
+	float bedAO(vec3 p, vec3 n) {
+		vec2 corner = (step(vec2(0.0), p.xz) * 2.0 - 1.0) * vec2(${BED.x}, ${BED.z});
+		vec3 caster = vec3(corner.x, ${BED.wheel}, corner.y);
+		float wheel = ballAO(p, n, vec4(caster, ${BED.wheel}));
+		float post = rodAO(p, n, caster, vec3(corner.x, ${BED.crown - BED.rise}, corner.y), 0.019);
+		float end = blockAO(p - vec3(corner.x, 0.57, 0.0), n, vec3(0.012, 0.36, ${BED.panel / 2}), 0.009, 0.14);
+		float base = blockAO(p - vec3(0.0, ${BED.shelf + 0.015}, 0.0), n, vec3(${BED.x}, 0.015, ${BED.z}), 0.014, 0.35);
+		float pad = blockAO(p - vec3(0.0, ${BED.deck + 0.01}, 0.0), n, vec3(${BED.x}, 0.036, ${BED.z}), 0.022, 0.16);
+		float rail = blockAO(p - vec3(0.0, ${BED.rail - 0.015}, corner.y), n, vec3(${BED.x}, 0.015, 0.014), 0.012, 0.09);
+		return max(max(wheel, post), max(max(base, pad), max(end, rail)));
+	}
 	float roomVisibility(vec3 worldNormal) {
 		float visibility = 1.0;
 		vec3 p, n;
@@ -133,6 +145,9 @@ const occlusion = `
 		p = (aoFrames[${id("tiger-sofa")}] * vec4(aoPosition, 1.0)).xyz;
 		if (aoOwner != ${id("tiger-sofa")} && dot(p,p) < 0.64)
 			visibility *= 1.0 - 0.83 * sofaAO(p, mat3(aoFrames[${id("tiger-sofa")}]) * worldNormal);
+		p = (aoFrames[${id("bed")}] * vec4(aoPosition, 1.0)).xyz;
+		if (aoOwner != ${id("bed")} && dot(p,p) < 1.96)
+			visibility *= 1.0 - 0.81 * bedAO(p, mat3(aoFrames[${id("bed")}]) * worldNormal);
 		p = (aoFrames[${id("peanut-desk")}] * vec4(aoPosition, 1.0)).xyz;
 		if (aoOwner != ${id("peanut-desk")} && dot(p,p) < 0.81)
 			visibility *= 1.0 - 0.86 * deskAO(p, mat3(aoFrames[${id("peanut-desk")}]) * worldNormal);

@@ -26,11 +26,15 @@ export interface CameraPreset {
 	name: string;
 	label: string;
 	model?: string;
+	fov?: number;
+	minAspect?: number;
+	alignYaw?: boolean;
 	position: [number, number, number];
 	target: [number, number, number];
 }
 
 
+export const BED_POSITION: [number, number, number] = [-1.49, 0, 0.52];
 export const CHAIR_POSITION: [number, number, number] = [0.67, 0, -0.86];
 export const SLIPPER_POSITION: [number, number, number] = [-0.78, 0, -0.55];
 export const DESK_POSITION: [number, number, number] = [1.17, 0, 0.32];
@@ -41,16 +45,17 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "door", label: "门口", position: [1.6, 1.6, 3.2], target: [0, 0.8, 0]},
 	{name: "corner", label: "墙角", position: [-1.7, 2.3, 1.5], target: [0.3, 0.6, -0.4]},
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
-	{name: "play", label: "互动", position: [-0.19, 2.28, 2.46], target: [-0.37, 0.12, 0.07]},
+	{name: "play", label: "互动", minAspect: 0.98, position: [-0.19, 2.28, 2.46], target: [-0.37, 0.12, 0.07]},
 	// Model presets are relative to the current object origin, not its startup position.
-	{name: "ekeyboard", model: "ekeyboard", label: "电子琴", position: [0.064, 0.369, 0.361], target: [0, 0.048, -0.015]},
-	{name: "peanut-desk", model: "peanut-desk", label: "花生桌", position: [-0.38, 0.8, 1.14], target: [0, 0.275, -0.02]},
-	{name: "mat", model: "mat", label: "游戏垫", position: [0.26, 1.25, 2.04], target: [0, 0.12, 0]},
+	{name: "bed", model: "bed", label: "婴儿床", fov: 37, minAspect: 1.15, alignYaw: true, position: [-1.24, 1.18, 1.75], target: [0, 0.47, 0]},
+	{name: "ekeyboard", model: "ekeyboard", label: "电子琴", fov: 40, minAspect: 1.44, alignYaw: true, position: [0.064, 0.369, 0.361], target: [0, 0.048, -0.015]},
+	{name: "peanut-desk", model: "peanut-desk", label: "花生桌", fov: 40, minAspect: 1.1, alignYaw: true, position: [-0.38, 0.8, 1.14], target: [0, 0.275, -0.02]},
+	{name: "mat", model: "mat", label: "游戏垫", minAspect: 1.15, position: [0.26, 1.25, 2.04], target: [0, 0.12, 0]},
 	// Leave headroom to lift the whole sofa by an ear in the furnished room.
 	{name: "sofa", model: "tiger-sofa", label: "沙发", position: [1.04, 0.81, 0.63], target: [0, 0.31, 0]},
-	{name: "rocking-chair", model: "rocking-chair", label: "摇椅", position: [0.91, 0.89, 1.54], target: [0, 0.383, -0.02]},
-	{name: "cock-slipper", model: "cock-slipper", label: "小鸡拖鞋", position: [0.316, 0.152, 0.161], target: [0, 0.032, 0]},
-	{name: "kub-drum", model: "kub-drum", label: "乐手鼓", position: [0.26, 0.293, 0.46], target: [-0.011, 0.077, 0.006]},
+	{name: "rocking-chair", model: "rocking-chair", label: "摇椅", fov: 39, position: [0.91, 0.89, 1.54], target: [0, 0.383, -0.02]},
+	{name: "cock-slipper", model: "cock-slipper", label: "小鸡拖鞋", fov: 40, minAspect: 0.98, position: [0.316, 0.152, 0.161], target: [0, 0.032, 0]},
+	{name: "kub-drum", model: "kub-drum", label: "乐手鼓", fov: 33, minAspect: 0.81, position: [0.26, 0.293, 0.46], target: [-0.011, 0.077, 0.006]},
 ];
 
 
@@ -534,9 +539,8 @@ export class RoomScene {
 		const p = CAMERA_PRESETS.find(c => c.name === name);
 		if (!p)
 			return;
-		const drum = name === "kub-drum", chair = name === "rocking-chair", desk = name === "peanut-desk", keyboard = name === "ekeyboard";
-		this.followDrum = drum && this.shell.visible;
-		this.camera.fov = chair ? 39 : drum ? 33 : name === "cock-slipper" || desk || keyboard ? 40 : 50;
+		this.followDrum = name === "kub-drum" && this.shell.visible;
+		this.camera.fov = p.fov ?? 50;
 		this.camera.updateProjectionMatrix();
 		this.camera.position.set(...p.position);
 		this.controls.target.set(...p.target);
@@ -566,7 +570,7 @@ export class RoomScene {
 						offset.setLength(Math.max(offset.length(), distance)).add(this.controls.target);
 					}
 				}
-				else if ((desk || keyboard) && model) {
+				else if (p.alignYaw && model) {
 					const front = new THREE.Vector3(0, 0, 1).applyQuaternion(model.quaternion);
 					const yaw = new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0, 1, 0), Math.atan2(front.x, front.z));
 					this.camera.position.applyQuaternion(yaw).add(model.position);
@@ -588,7 +592,7 @@ export class RoomScene {
 		if (p.model || name === "play") {
 			// Leave room for the models on a portrait screen.
 			const target = this.controls.target;
-			const minAspect = keyboard ? 1.44 : name === "mat" ? 1.15 : desk ? 1.1 : name === "play" || name === "cock-slipper" ? 0.98 : drum ? 0.81 : 0.76;
+			const minAspect = p.minAspect ?? 0.76;
 			this.camera.position.sub(target).multiplyScalar(Math.max(1, minAspect / this.camera.aspect)).add(target);
 		}
 		this.controls.update();

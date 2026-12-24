@@ -430,7 +430,7 @@
 				if (!event.isPrimary || event.button !== 0 || !this.room?.controls.enabled)
 					return;
 				this.panelOpen = false;
-				const hit = this.room.pickControl(event.clientX, event.clientY);
+				const hit = this.room.controlFor(this.room.pressHit(event));
 				this.updateHud(event, hit);
 				if (!hit)
 					return;
@@ -615,6 +615,7 @@
 					this.recline = pose.recline;
 					this.room.chair.setRecline(this.recline);
 					this.room.chair.pose(pose.swing, this.folded, this.attached);
+					this.room.requestRender();
 				}
 				// Preserve the reference's horizontal framing on narrower displays.
 				const scale = Math.max(1, view.aspect / this.room.camera.aspect);

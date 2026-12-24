@@ -13,7 +13,7 @@ const rail = BED.rail * 1000, crown = BED.crown * 1000, panel = BED.panel * 1000
 const arch = (x: number) => crown - BED.rise * 1000 * (x / Z) ** 2;
 const sides = [-1, 1];
 const paints = () => ({
-	slat: surface("#f6f5f2", 0.4), wood: surface("#f6f5f2", 0.4), edge: surface("#fdfcf9", 0.33), inset: surface("#e5e3e1", 0.49),
+	slat: surface("#f6f5f2", 0.4), enamel: surface("#ffffff", 0.4), rubber: surface("#ffffff", 0.61), wood: surface("#f6f5f2", 0.4), edge: surface("#fdfcf9", 0.33), inset: surface("#e5e3e1", 0.49),
 	joint: surface("#b3b0ad", 0.52), trim: surface("#ebeae7", 0.32),
 	bolt: surface("#beb9ad", 0.38, 0.57), slot: surface("#595853", 0.56, 0.21),
 	tyre: surface("#46464a", 0.81), hub: surface("#a4a4a4", 0.46), fork: surface("#6d6f73", 0.45),
@@ -47,7 +47,7 @@ const rounded = (size: XYZ, divisions: XYZ, radius: number) => {
 };
 
 const picket = (parent: THREE.Group, f: Paint, x: number, low: number, high: number, end = false) => {
-	const geo = rounded([end ? 32 : 28, high - low, end ? 17 : 15], [6, 12, 6], 2.3);
+	const geo = rounded([end ? 32 : 28, high - low, end ? 17 : 15], [4, 8, 4], 2.3);
 	const {position} = geo.attributes, colors: number[] = [];
 	for (let i = 0; i < position.count; i++) {
 		const gap = (high - low) / 2 - Math.abs(position.getY(i));
@@ -59,7 +59,7 @@ const picket = (parent: THREE.Group, f: Paint, x: number, low: number, high: num
 };
 
 const bow = (parent: THREE.Group, material: Material, offset: number, height: number, depth: number, width: number, radius: number) => {
-	const geo = rounded([width, height, depth], [64, 8, 8], radius);
+	const geo = rounded([width, height, depth], [38, 5, 5], radius);
 	const {position, normal} = geo.attributes;
 	const n = new THREE.Vector3();
 	for (let i = 0; i < position.count; i++) {
@@ -80,13 +80,33 @@ const screw = (parent: THREE.Group, f: Paint, x: number, y: number, z: number) =
 		box(parent, f.slot, [x, y, z + 1.12], [4.2, 0.93, 0.3], 0.12).rotation.z = angle;
 };
 
+// Most small crib parts differ only in paint. Bake their tint before
+// batching so a fork and axle each need one draw, not one per colour.
+const paintedBatch = (root: THREE.Group, paint: Material) => {
+	paint.vertexColors = true;
+	root.traverse(o => {
+		const m = o as THREE.Mesh;
+		if (!m.isMesh || m.material.map || m.material.vertexColors)
+			return;
+		const geo = m.geometry, {r, g, b} = m.material.color;
+		const colors = new THREE.BufferAttribute(new Float32Array(geo.attributes.position.count * 3), 3);
+		for (let i = 0; i < colors.count; i++)
+			colors.setXYZ(i, r, g, b);
+		geo.setAttribute("color", colors);
+		if (!geo.index)
+			geo.setIndex(Array.from({length: colors.count}, (_, i) => i));
+		m.material = paint;
+	});
+	batch(root);
+};
+
 const caster = (parent: THREE.Group, f: Paint, x: number, z: number) => {
 	const wheel = group(parent, "swivel", x * 1000, 0, z * 1000);
 	rod(wheel, f.bolt, [0, 44, 0], [0, 68, 0], 5);
 	rod(wheel, f.fork, [0, 47, 0], [0, 54, 0], 11);
 	box(wheel, f.fork, [0, 40, 7], [10, 32, 26], 4).rotation.x = -0.54;
 	box(wheel, f.fork, [0, 48, -18], [18, 4.5, 22], 2).rotation.x = -0.3;
-	batch(wheel);
+	paintedBatch(wheel, f.rubber);
 	const radius = BED.wheel * 1000;
 	const axle = group(wheel, "axle", 0, radius, TRAIL * 1000);
 	for (const s of sides) {
@@ -102,7 +122,7 @@ const caster = (parent: THREE.Group, f: Paint, x: number, z: number) => {
 			rod(axle, f.fork, [s * 20.7, dy, dz], [s * 21, dy, dz], 2.1);
 		}
 	}
-	batch(axle);
+	paintedBatch(axle, f.rubber);
 	return {wheel, axle};
 };
 
@@ -115,7 +135,7 @@ const endBoard = (parent: THREE.Group, f: Paint, side: number) => {
 	bow(end, f.wood, 23, 58, 32, 2 * Z + 30, 3);
 	box(end, f.wood, [0, shelf + 19, 0], [2 * Z - 12, 38, 27], 2.5);
 	const bottom = shelf + 35, top = arch(0) - 78;
-	const board = rounded([panel, top - bottom, 16], [38, 8, 8], 2.4);
+	const board = rounded([panel, top - bottom, 16], [22, 4, 6], 2.4);
 	mesh(end, f.wood, board, [0, (bottom + top) / 2, 0]);
 	// Follow the underside of the arch instead of pushing a square board
 	// through the moulding. The print remains planar on the outside.
@@ -215,7 +235,7 @@ const cotton = () => {
 const makeMattress = (parent: THREE.Group) => {
 	const h = BED.mattress * 1000;
 	const width = 2 * X - 44, depth = 2 * Z - 37;
-	const cover = rounded([width, h, depth], [72, 8, 44], 17);
+	const cover = rounded([width, h, depth], [46, 6, 28], 17);
 	const {position} = cover.attributes, colors: number[] = [];
 	for (let i = 0; i < position.count; i++) {
 		const x = position.getX(i), z = position.getZ(i), y = position.getY(i);
@@ -287,7 +307,7 @@ const build = (root: THREE.Group) => {
 	}
 	// The lower deck is shaded by the mattress platform. Darken its inside
 	// corners and leave the open outer edges brighter.
-	const storage = rounded([2 * X - 32, 16, 2 * Z - 27], [40, 4, 26], 2);
+	const storage = rounded([2 * X - 32, 16, 2 * Z - 27], [20, 4, 14], 2);
 	const colors: number[] = [], pos = storage.attributes.position;
 	for (let i = 0; i < pos.count; i++) {
 		const dx = X - Math.abs(pos.getX(i)), dz = Z - Math.abs(pos.getZ(i));
@@ -298,7 +318,7 @@ const build = (root: THREE.Group) => {
 	mesh(frame, f.slat, storage, [0, shelf + 16, 0]);
 	box(frame, f.wood, [0, deck - 9, 0], [2 * X - 30, 18, 2 * Z - 57], 2);
 	makeMattress(frame);
-	batch(frame);
+	paintedBatch(frame, f.enamel);
 	// Rotate each face toward the viewer on that end. Never mirror the ink.
 	const print = surface("#ffffff", 0.4);
 	print.map = giraffePrint();
@@ -313,26 +333,62 @@ const build = (root: THREE.Group) => {
 	}
 	// Batch only within each rigid subassembly so the hinge, locks and
 	// wheel axes remain independent of the painted frame.
-	batch(upper);
+	// Retain one cheap box per bar before merging. A single combined box
+	// would count the empty gaps between pickets as hits.
+	const bars = upper.children.map(part => new THREE.Box3().setFromObject(part));
+	paintedBatch(upper, f.enamel);
 	const hinge = group(frame, "bed-hinge", 0, HINGE.y * 1000, HINGE.z * 1000);
 	upper.name = "drop-rail";
 	upper.position.set(0, -deck, Z - HINGE.z * 1000);
 	hinge.add(upper);
 	const keepers = sides.map(s => keeper(frame, f, s));
-	const casters = CASTERS.map(({x, z}) => caster(frame, f, x, z));
-	return {hinge, keepers, casters};
+	const first = caster(frame, f, CASTERS[0].x, CASTERS[0].z);
+	const casters = CASTERS.map(({x, z}, i) => {
+		if (!i)
+			return first;
+		const wheel = first.wheel.clone();
+		wheel.position.set(x * 1000, 0, z * 1000);
+		frame.add(wheel);
+		return {wheel, axle: wheel.getObjectByName("axle")};
+	});
+	// Reject misses on thin rails and flat panels before testing triangles.
+	frame.traverse(o => {
+		if (o.isMesh && !o.geometry.boundingBox)
+			o.geometry.computeBoundingBox();
+	});
+	return {hinge, upper, bars, keepers, casters};
 };
+
+const keeperCentre = new THREE.Vector3(0, 0, 5);
 
 export class BabyBed extends THREE.Group {
 	declare name: string;
 	readonly motion = new BedMotion();
 	readonly parts: ReturnType<typeof build>;
+	private readonly hoverRay = new THREE.Ray();
+	private readonly inverse = new THREE.Matrix4();
 
 	constructor () {
 		super();
 		this.name = "bed";
 		this.parts = build(this);
 		this.sync();
+	}
+
+	// Only a cursor hint: pointer-down still tests the visible triangles.
+	overRail (ray: THREE.Ray): boolean {
+		const {upper, bars, keepers} = this.parts;
+		this.hoverRay.copy(ray).applyMatrix4(this.inverse.copy(upper.matrixWorld).invert());
+		for (const bounds of bars) {
+			if (this.hoverRay.intersectsBox(bounds))
+				return true;
+		}
+		for (const keeper of keepers) {
+			this.hoverRay.copy(ray).applyMatrix4(this.inverse.copy(keeper.matrixWorld).invert());
+			if (this.hoverRay.distanceSqToPoint(keeperCentre) < 22 * 22)
+				return true;
+		}
+		return false;
 	}
 
 	sync (): void {

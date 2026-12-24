@@ -28,7 +28,8 @@ const uniforms = leaves.map(compile);
 assert.equal(new Set(uniforms.map(u => u.aoOwner.value)).size, 4, "each fold must skip only its own foam");
 assert(leaves.every(leaf => leaf.material.map === shared.map), "keep textures shared");
 const inverse = uniforms[0].aoFrames.value;
-const local = (i: number) => new THREE.Vector3().setFromMatrixPosition(leaves[i].matrixWorld).applyMatrix4(inverse[uniforms[i].aoOwner.value]);
+const local = (i: number) => new THREE.Vector3().setFromMatrixPosition(leaves[i].matrixWorld)
+	.applyMatrix4(new THREE.Matrix4().fromArray(inverse, 16 * uniforms[i].aoOwner.value));
 model.position.set(0.6, 0.1, 0.8);
 model.rotation.y = 0.71;
 leaves[0].rotation.z = -1.8;

@@ -256,9 +256,14 @@ export const createBedBody = (world: RAPIER.World, start: THREE.Vector3, orienta
 			collider.setTranslationWrtParent(point.copy(local).applyQuaternion(rotation).add(hinge));
 		}
 	};
+	const contactYaw = CASTERS.map(c => c.yaw);
+	const moveContact = (i: number, yaw: number) => {
+		contactYaw[i] = yaw;
+		wheels[i].setTranslationWrtParent(wheelPoint(i, yaw));
+	};
 	const restore = (motion: BedMotion) => {
 		setRail(motion.angle);
-		wheels.forEach((c, i) => c.setTranslationWrtParent(wheelPoint(i, motion.wheels[i].yaw)));
+		motion.wheels.forEach((w, i) => moveContact(i, w.yaw));
 		world.propagateModifiedBodyPositionsToColliders();
 	};
 	// Contact velocity at each swivel includes the bed's angular motion.
@@ -292,12 +297,15 @@ export const createBedBody = (world: RAPIER.World, start: THREE.Vector3, orienta
 			});
 			if (!load)
 				continue;
-			const mount = CASTERS[i], yaw = motion.wheels[i].yaw;
+			const mount = CASTERS[i];
 			arm.set(mount.x, wheel, mount.z).sub(centre);
 			point.crossVectors(omega, arm).add(velocity).sub(supportSpeed);
 			motion.roll(i, point.x, point.z, omega.y, STEP);
-			if (yaw !== motion.wheels[i].yaw)
-				collider.setTranslationWrtParent(wheelPoint(i, motion.wheels[i].yaw));
+			// Keep the visible swivel continuous, but avoid invalidating Rapier's
+			// compound for sub-millimetre changes to the contact centre.
+			const yaw = motion.wheels[i].yaw;
+			if (Math.abs(yaw - contactYaw[i]) * TRAIL >= 0.001)
+				moveContact(i, yaw);
 		}
 	};
 	return {body, setRail, roll, restore};

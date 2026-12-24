@@ -111,10 +111,12 @@ export class RoomScene {
 	desk: PeanutDesk | null = null;
 	chair: RockingChair | null = null;
 	private readonly pointer = new THREE.Raycaster();
+	private readonly pressHits = new WeakMap<PointerEvent, THREE.Intersection | null>();
 	private hovered: "chair-power" | "drum-power" | "bed-rail" | null = null;
 	private followDrum = false;
 	private readonly lastDrumPosition = new THREE.Vector3();
 	private renderPending = false;
+	private shadowDirty = true;
 	private studioWarmup = 0;
 	private disposed = false;
 	private loader = new GLTFLoader();
@@ -127,6 +129,7 @@ export class RoomScene {
 		this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
 		this.renderer.toneMappingExposure = 1.0;
 		this.renderer.shadowMap.enabled = true;
+		this.renderer.shadowMap.autoUpdate = false;
 		this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
 		this.scene.background = new THREE.Color(0xf3eee7);
@@ -141,7 +144,7 @@ export class RoomScene {
 		this.controls.minDistance = 0.18;
 		this.controls.maxDistance = 10;
 		this.controls.maxPolarAngle = Math.PI * 0.495;   // stay above the floor
-		this.controls.addEventListener("change", () => this.requestRender());
+		this.controls.addEventListener("change", () => this.requestRender(false));
 
 		this.shell.name = "shell";
 		this.models.name = "models";
@@ -448,22 +451,40 @@ export class RoomScene {
 	}
 
 
-	// Only test all geometry on hover for a potential key or panel hit.
-	// The full hit test stops the switch being activated through another part.
-	pickControl (x: number, y: number, hover = false): RoomControl | null {
-		this.cast(x, y);
-		const ray = this.pointer;
-		if (hover && !(this.bed && (ray.intersectObject(this.bed.parts.hinge, true).length || ray.intersectObjects(this.bed.parts.keepers, true).length))
-			&& !(this.drum && ray.intersectObject(this.drum.powerKey).length)
-			&& !(this.chair && (ray.intersectObject(this.chair.powerKey).length || ray.intersectObject(this.chair.controlPanel).length)))
-			return null;
-		const hit = ray.intersectObjects(this.models.children, true).find(h => {
+	// The stage checks the controls before the canvas starts a physics drag.
+	// Both see the same event, so share one exact, occlusion-aware hit.
+	pressHit (event: PointerEvent): THREE.Intersection | null {
+		const cached = this.pressHits.get(event);
+		if (cached !== undefined)
+			return cached;
+		this.cast(event.clientX, event.clientY);
+		const hit = this.firstVisibleHit();
+		this.pressHits.set(event, hit);
+		return hit;
+	}
+
+	private firstVisibleHit (): THREE.Intersection | null {
+		return this.pointer.intersectObjects(this.models.children, true).find(h => {
 			for (let parent = h.object; parent; parent = parent.parent) {
 				if (!parent.visible)
 					return false;
 			}
 			return true;
-		});
+		}) ?? null;
+	}
+
+	pickControl (x: number, y: number, hover = false): RoomControl | null {
+		this.cast(x, y);
+		if (hover) {
+			const ray = this.pointer;
+			if (!(this.drum && ray.intersectObject(this.drum.powerKey).length)
+				&& !(this.chair && (ray.intersectObject(this.chair.powerKey).length || ray.intersectObject(this.chair.controlPanel).length)))
+				return this.bed?.overRail(ray.ray) ? {kind: "bed-rail"} : null;
+		}
+		return this.controlFor(this.firstVisibleHit(), hover);
+	}
+
+	controlFor (hit: THREE.Intersection | null, hover = false): RoomControl | null {
 		if (!hit)
 			return null;
 		if (this.bed && (this.bed.parts.hinge.getObjectById(hit.object.id) || this.bed.parts.keepers.some(k => k.getObjectById(hit.object.id))))
@@ -506,11 +527,14 @@ export class RoomScene {
 		const key = control?.kind === "chair-power" || control?.kind === "drum-power" || control?.kind === "bed-rail" ? control.kind : null;
 		if (key === this.hovered)
 			return;
+		const highlight = this.hovered === "chair-power" || this.hovered === "drum-power" || key === "chair-power" || key === "drum-power";
 		this.hovered = key;
-		this.chair?.highlight(key === "chair-power");
-		this.drum?.highlight(key === "drum-power");
 		this.renderer.domElement.style.cursor = key ? "pointer" : "";
-		this.requestRender();
+		if (highlight) {
+			this.chair?.highlight(key === "chair-power");
+			this.drum?.highlight(key === "drum-power");
+			this.requestRender(false);
+		}
 	}
 
 
@@ -610,7 +634,7 @@ export class RoomScene {
 			this.camera.position.sub(target).multiplyScalar(Math.max(1, minAspect / this.camera.aspect)).add(target);
 		}
 		this.controls.update();
-		this.requestRender();
+		this.requestRender(false);
 	}
 
 
@@ -626,7 +650,7 @@ export class RoomScene {
 		this.camera.lookAt(new THREE.Vector3(...target));
 		this.camera.rotateZ(roll * Math.PI / 180);
 		this.controls.target.set(...target);
-		this.requestRender();
+		this.requestRender(false);
 	}
 
 
@@ -671,11 +695,14 @@ export class RoomScene {
 		this.renderer.setSize(Math.max(1, width), Math.max(1, height), false);
 		this.camera.aspect = Math.max(1, width) / Math.max(1, height);
 		this.camera.updateProjectionMatrix();
-		this.requestRender();
+		this.requestRender(false);
 	}
 
 
-	requestRender (): void {
+	// The sunlight is fixed in world space. Camera-only changes can reuse
+	// its depth map. Keep invalidations even if a frame is already queued.
+	requestRender (sceneChanged = true): void {
+		this.shadowDirty ||= sceneChanged;
 		if (this.renderPending || this.disposed)
 			return;
 		this.renderPending = true;
@@ -701,12 +728,17 @@ export class RoomScene {
 			}
 			if (this.drum?.powered)
 				this.drum.illuminate(now);
-			if (rocking || moving || this.bed?.motion.moving || this.drum?.powered)
-				this.requestRender();
+			const animating = !!(rocking || moving || this.bed?.motion.moving);
+			this.renderer.shadowMap.needsUpdate = this.shadowDirty || animating;
+			// Include the last settling step. A stationary drum's emissive
+			// animation alone doesn't change any shadow caster.
+			this.shadowDirty = animating;
+			if (animating || this.drum?.powered)
+				this.requestRender(false);
 			this.renderer.render(this.scene, this.camera);
 			if (this.studioWarmup > 0) {
 				this.studioWarmup--;
-				this.requestRender();
+				this.requestRender(false);
 			}
 		});
 	}

@@ -132,15 +132,7 @@ export class RoomPhysics {
 	private down = (e: PointerEvent): void => {
 		if (!e.isPrimary || e.button !== 0 || this.grab || !this.room.controls.enabled)
 			return;
-		this.cast(e);
-		const hit = this.ray.intersectObjects(this.items.map(i => i.object), true)
-			.find(h => {
-				for (let o = h.object; o; o = o.parent) {
-					if (!o.visible)
-						return false;
-				}
-				return true;
-			});
+		const hit = this.room.pressHit(e);
 		if (!hit)
 			return;
 		let root = hit.object;

@@ -188,11 +188,14 @@ const occlusion = `
 `;
 
 export class RoomOcclusion {
-	private readonly inverse = frames.map(() => new THREE.Matrix4().makeTranslation(99, 0, 0));
+	// Three r126 flattens arrays of Matrix4 / Vector2 for each material
+	// upload. Pack the shared uniforms once rather than per visible material.
+	private readonly inverse = new Float32Array(frames.length * 16);
+	private readonly transform = new THREE.Matrix4();
 	private readonly sources = new Map<number, THREE.Object3D>();
 	private readonly materials = new WeakMap<THREE.Material, Map<number, THREE.Material>>();
 	private readonly deskHeight = {value: 0};
-	private readonly wheels = CASTERS.map(() => new THREE.Vector2());
+	private readonly wheels = new Float32Array(CASTERS.length * 2);
 	private readonly rail = new THREE.Vector2();
 	private readonly bounds = new THREE.Vector2();
 	private readonly room: THREE.Vector2;
@@ -234,7 +237,8 @@ export class RoomOcclusion {
 		if (bed) {
 			this.rail.set(BED.rail - 0.015, BED.z).rotateAround({x: HINGE.y, y: HINGE.z}, bed.angle);
 			bed.wheels.forEach(({yaw}, i) => {
-				this.wheels[i].set(CASTERS[i].x + TRAIL * Math.sin(yaw), CASTERS[i].z + TRAIL * Math.cos(yaw));
+				this.wheels[2 * i] = CASTERS[i].x + TRAIL * Math.sin(yaw);
+				this.wheels[2 * i + 1] = CASTERS[i].z + TRAIL * Math.cos(yaw);
 			});
 		}
 		this.deskHeight.value = height;
@@ -242,12 +246,13 @@ export class RoomOcclusion {
 			this.bounds.set(99, 99);
 		else
 			this.bounds.copy(this.room);
-		for (const [i, inverse] of this.inverse.entries()) {
+		for (let i = 0; i < frames.length; i++) {
 			const o = this.sources.get(i);
 			if (!o || !visible(o))
-				inverse.makeTranslation(99, 0, 0);
+				this.transform.makeTranslation(99, 0, 0);
 			else
-				inverse.extractRotation(o.matrixWorld).copyPosition(o.matrixWorld).invert();
+				this.transform.extractRotation(o.matrixWorld).copyPosition(o.matrixWorld).invert();
+			this.transform.toArray(this.inverse, 16 * i);
 		}
 	}
 

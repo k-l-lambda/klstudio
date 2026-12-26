@@ -16,7 +16,7 @@ export const pads = joints.map((joint, i) => {
 	if (i === 0)
 		return {x: 0, y: 0.062, z: 0, radius: 0.072};
 	const arm = i <= 2;
-	return {x: arm ? Math.sign(joint.x) * 0.017 : 0, y: 0, z: 0.12, radius: arm ? 0.032 : 0.041};
+	return {x: arm ? Math.sign(joint.x) * 0.017 : 0, y: 0, z: 0.12, radius: arm ? 0.034 : 0.041};
 });
 
 // Source timestamps. The cleaned clip starts just before “Hello baby”.

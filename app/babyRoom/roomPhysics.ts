@@ -308,8 +308,8 @@ export class RoomPhysics {
 		const swing = !!this.chair && seat && (seat.rotation.x !== this.lastAngle || angle !== this.lastRecline);
 		const bed = this.room.bed;
 		const bear = this.room.bear;
-		const grip = bear?.blanket.grip;
-		const rigid = grip || bear?.playing || this.bear?.awake || bed?.motion.moving || swing || (this.grab && (!this.grab.ear || this.grab.ear.tension > 0)) || this.items.some(i => !i.body.isSleeping());
+		const grip = bear?.blanket.grip, earGrip = bear?.earGrip;
+		const rigid = grip || earGrip || bear?.playing || this.bear?.awake || bed?.motion.moving || swing || (this.grab && (!this.grab.ear || this.grab.ear.tension > 0)) || this.items.some(i => !i.body.isSleeping());
 		if (!rigid && !this.sofa?.ears.some(e => e.active))
 			return false;
 		this.remainder += this.previous ? Math.min((now - this.previous) / 1000, 8 * STEP) : STEP;
@@ -344,7 +344,9 @@ export class RoomPhysics {
 				if (bear && this.bear) {
 					if (grip)
 						this.bear.pullBlanket(STEP, grip);
-					const held = this.grab?.item.body;
+					if (earGrip)
+						this.bear.pullEar(STEP, earGrip);
+					const held = earGrip ? this.bear.limbs[0] : this.grab?.item.body;
 					this.bear.step(STEP, bear.pose, bear.playing, held && (held === this.bear.root || this.bear.limbs.includes(held)) ? held : undefined);
 				}
 				stepWithMat(this.world, this.panels, moveChair);

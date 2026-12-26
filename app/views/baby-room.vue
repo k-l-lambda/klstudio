@@ -80,7 +80,7 @@
 		</div>
 		<div class="toast" v-if="toast" role="status">{{toast}}</div>
 
-		<div v-if="preset === 'peekaboo-bear' || studioModel === 'peekaboo-bear'" class="hint">拖动小毯子 · 轻触小熊左脚（正面右侧刺绣脚掌）开始或停止躲猫猫</div>
+		<div v-if="preset === 'peekaboo-bear' || studioModel === 'peekaboo-bear'" class="hint">可拖动耳朵和毯子 · 轻触左脚（正面右侧刺绣脚掌）开始或停止躲猫猫</div>
 		<div v-else-if="preset === 'bed' || studioModel === 'bed'" class="hint">轻触活动护栏或插槽开合 · 拖动床架移动</div>
 		<div v-else-if="preset === 'ekeyboard' || studioModel === 'ekeyboard'" class="hint">轻触琴键、彩色乐器和蓝色按钮 · 控制面板可拆装琴腿和谱架</div>
 		<div v-else-if="preset === 'peanut-desk' || studioModel === 'peanut-desk'" class="hint">展开控制面板可拆装延长段、调节脚套高度</div>
@@ -447,9 +447,12 @@
 					this.press = {id: event.pointerId, x: event.clientX, y: event.clientY, hit};
 					return;
 				}
-				if (hit.kind === "blanket") {
+				if (hit.kind === "blanket" || hit.kind === "bear-ear") {
 					this.clearAngle();
-					this.room.bear?.blanket.hold(hit.uv, hit.point);
+					if (hit.kind === "blanket")
+						this.room.bear?.blanket.hold(hit.uv, hit.point);
+					else
+						this.room.bear?.ears[hit.index].hold(hit.point, hit.plane.normal);
 					this.room.requestRender();
 				}
 				if (hit.kind === "keyboard") {
@@ -488,8 +491,8 @@
 					this.press = null;
 				if (hit.kind === "swing")
 					this.room?.chair?.drag(hit.angle + (event.clientX - start.x) * hit.axis.x + (event.clientY - start.y) * hit.axis.y);
-				else if (hit.kind === "blanket")
-					this.room?.dragBlanket(event, hit.plane);
+				else if (hit.kind === "blanket" || hit.kind === "bear-ear")
+					this.room?.dragBearCloth(event, hit.plane);
 				else if (hit.kind === "toy")
 					this.room?.dragToy(event, hit);
 				this.room?.requestRender();
@@ -499,6 +502,8 @@
 				if (!this.press || ("pointerId" in event && this.press.id !== event.pointerId))
 					return;
 				const hit = this.press.hit;
+				if (hit.kind === "bear-ear")
+					this.room?.bear?.ears[hit.index].release();
 				if (hit.kind === "blanket")
 					this.room?.bear?.blanket.release();
 				if (hit.kind === "keyboard")

@@ -8,6 +8,7 @@ import {RoomEnvironment} from "three/examples/jsm/environments/RoomEnvironment";
 import type {RoomState} from "./roomState";
 import type {RoomPhysics} from "./roomPhysics";
 import {RoomOcclusion} from "./roomOcclusion";
+import {RoomFur} from "./roomFur";
 import {BACK} from "./chairDimensions";
 import {MAT, PANELS} from "./matDimensions";
 import {DEFAULT_DESK, DeskSetting} from "./deskDimensions";
@@ -66,6 +67,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 
 export type RoomControl = {kind: "chair-power" | "chair-panel" | "drum-power" | "bed-rail" | "bear-foot"}
 	| {kind: "blanket", uv: THREE.Vector2, point: THREE.Vector3, plane: THREE.Plane}
+	| {kind: "bear-ear", index: number, point: THREE.Vector3, plane: THREE.Plane}
 	| {kind: "keyboard", key: THREE.Object3D}
 	| {kind: "swing", axis: THREE.Vector2, angle: number}
 	| {kind: "toy", index: number, plane: THREE.Plane, offset: THREE.Vector3};
@@ -107,6 +109,7 @@ export class RoomScene {
 	readonly models = new THREE.Group();
 
 	private readonly ao = new RoomOcclusion(ROOM);
+	private readonly fur = new RoomFur();
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
@@ -159,7 +162,10 @@ export class RoomScene {
 		this.buildLights();
 		this.buildShell();
 		this.ao.add(this.shell);
-		this.scene.onBeforeRender = () => this.ao.update(!this.shell.visible, this.desk?.height ?? 0, this.bed?.motion);
+		this.scene.onBeforeRender = () => {
+			this.ao.update(!this.shell.visible, this.desk?.height ?? 0, this.bed?.motion);
+			this.fur.update(this.camera, canvas.height / this.renderer.getPixelRatio());
+		};
 		// the environment map is for reflections on models; the shell is lit by the lights
 		this.shell.traverse(o => {
 			const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial;
@@ -303,6 +309,8 @@ export class RoomScene {
 			});
 		}
 		this.ao.add(object);
+		if (this.renderer.capabilities.isWebGL2)
+			this.fur.add(object);
 		if (object.name === BEAR)
 			this.bear = object as PeekabooBear;
 		if (object.name === "bed")
@@ -354,6 +362,7 @@ export class RoomScene {
 			this.chair = null;
 		if (object === this.drum)
 			this.drum = null;
+		this.fur.remove(object);
 		this.ao.remove(object);
 		this.physics?.remove(object);
 		this.models.remove(object);
@@ -499,9 +508,13 @@ export class RoomScene {
 	controlFor (hit: THREE.Intersection | null, hover = false): RoomControl | null {
 		if (!hit)
 			return null;
-		if (!hover && hit.object === this.bear?.blanket.mesh && hit.uv) {
-			const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new THREE.Vector3()), hit.point);
-			return {kind: "blanket", uv: hit.uv, point: hit.point, plane};
+		if (!hover && this.bear) {
+			const index = this.bear.ears.findIndex(ear => hit.object === ear.outer || hit.object === ear.lining);
+			if (index >= 0 || hit.object === this.bear.blanket.mesh && hit.uv) {
+				const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new THREE.Vector3()), hit.point);
+				return index >= 0 ? {kind: "bear-ear", index, point: hit.point, plane}
+					: {kind: "blanket", uv: hit.uv!, point: hit.point, plane};
+			}
 		}
 		if (this.bear?.isSwitch(hit.object, hit.point))
 			return {kind: "bear-foot"};
@@ -533,8 +546,8 @@ export class RoomScene {
 	}
 
 
-	dragBlanket (e: PointerEvent, plane: THREE.Plane): void {
-		const grip = this.bear?.blanket.grip;
+	dragBearCloth (e: PointerEvent, plane: THREE.Plane): void {
+		const grip = this.bear?.blanket.grip ?? this.bear?.earGrip;
 		if (grip) {
 			this.cast(e.clientX, e.clientY);
 			this.pointer.ray.intersectPlane(plane, grip.target);
@@ -781,6 +794,7 @@ export class RoomScene {
 		this.controls.dispose();
 		if (this.scene.environment)
 			this.scene.environment.dispose();
+		this.fur.dispose();
 		disposeObject(this.scene);
 		this.renderer.dispose();
 	}

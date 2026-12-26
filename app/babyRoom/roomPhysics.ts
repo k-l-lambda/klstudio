@@ -6,6 +6,7 @@ import type {KeyboardSetting} from "./keyboardDimensions";
 import {DEFAULT_DESK, deskHeight} from "./deskDimensions";
 import {PANELS} from "./matDimensions";
 import {DrumDrive} from "./drumDrive";
+import {BearRig} from "./bearRig";
 import {EarCloth} from "./sofaEars";
 import type {KubDrum} from "./models/kubDrum";
 import type {RoomState} from "./roomState";
@@ -44,6 +45,7 @@ export class RoomPhysics {
 	private grab: Grab | null = null;
 	private sofa: {body: RAPIER.RigidBody, ears: EarCloth[]} | null = null;
 	private drum: {object: KubDrum, body: RAPIER.RigidBody, drive: DrumDrive} | null = null;
+	private bear: BearRig | null = null;
 	private bed: ReturnType<typeof createBedBody> | null = null;
 	private keyboard: ReturnType<typeof createKeyboardBody> | null = null;
 	private desk: ReturnType<typeof createDeskBody> | null = null;
@@ -75,6 +77,14 @@ export class RoomPhysics {
 			if (index >= 0) {
 				body = createPanelBody(this.world, position, quaternion);
 				panels[index] = body;
+			}
+			else if (object === room.bear) {
+				this.bear = new BearRig(this.world, position, quaternion, room.bear.pose);
+				body = this.bear.root;
+				// Only the torso is saved. A sideways toy must let its restored
+				// limbs find the floor again instead of sleeping through it.
+				if (saved && (Math.abs(quaternion.x) + Math.abs(quaternion.z) > 0.02 || !saved.bodies[object.name]))
+					body.wakeUp();
 			}
 			else if (object === room.bed) {
 				this.bed = createBedBody(this.world, position, quaternion);
@@ -138,7 +148,7 @@ export class RoomPhysics {
 		let root = hit.object;
 		while (root.parent && root.parent !== this.room.models)
 			root = root.parent;
-		const item = this.items.find(i => i.object === root);
+		let item = this.items.find(i => i.object === root);
 		if (!item)
 			return;
 		this.canvas.setPointerCapture(e.pointerId);
@@ -147,6 +157,15 @@ export class RoomPhysics {
 		// A plane parallel to the screen lets a side view lift an object, and
 		// a top view move it over the floor without a near-parallel ray.
 		const normal = this.room.camera.getWorldDirection(new THREE.Vector3());
+		// A paw drag acts on its own joint body, not on the torso. Keep
+		// the root as the single saved room object.
+		if (this.bear && this.room.bear && root === this.room.bear) {
+			const index = this.room.bear.part(hit.object);
+			if (index >= 0) {
+				root = this.room.bear.limbs[index];
+				item = {...item, body: this.bear.limbs[index], object: root};
+			}
+		}
 		const local = root.worldToLocal(hit.point.clone());
 		const ear = this.sofa?.ears.find(e => e.mesh === hit.object);
 		ear?.hold(local);
@@ -190,6 +209,8 @@ export class RoomPhysics {
 		ear?.gripPoint(local);
 		this.point.copy(local).applyQuaternion(body.rotation()).add(body.translation());
 		this.velocity.copy(body.angvel()).cross(this.impulse.subVectors(this.point, body.worldCom())).add(body.linvel());
+		if (this.bear?.limbs.includes(body))
+			return this.bear.pull(STEP, body, this.point, target, this.velocity);
 		this.impulse.subVectors(target, this.point).multiplyScalar(350 * tension)
 			.addScaledVector(this.velocity, ear ? -38 * Math.sqrt(tension) : -23)
 			.clampLength(0, 47).multiplyScalar(body.mass() * STEP);
@@ -286,7 +307,8 @@ export class RoomPhysics {
 		const angle = this.room.chair?.backAngle;
 		const swing = !!this.chair && seat && (seat.rotation.x !== this.lastAngle || angle !== this.lastRecline);
 		const bed = this.room.bed;
-		const rigid = bed?.motion.moving || swing || (this.grab && (!this.grab.ear || this.grab.ear.tension > 0)) || this.items.some(i => !i.body.isSleeping());
+		const bear = this.room.bear;
+		const rigid = bear?.playing || this.bear?.awake || bed?.motion.moving || swing || (this.grab && (!this.grab.ear || this.grab.ear.tension > 0)) || this.items.some(i => !i.body.isSleeping());
 		if (!rigid && !this.sofa?.ears.some(e => e.active))
 			return false;
 		this.remainder += this.previous ? Math.min((now - this.previous) / 1000, 8 * STEP) : STEP;
@@ -318,6 +340,10 @@ export class RoomPhysics {
 						this.bed.body.wakeUp();
 					}
 				}
+				if (bear && this.bear) {
+					const held = this.grab?.item.body;
+					this.bear.step(STEP, bear.pose, bear.playing, held && (held === this.bear.root || this.bear.limbs.includes(held)) ? held : undefined);
+				}
 				stepWithMat(this.world, this.panels, moveChair);
 				if (bed)
 					this.bed?.roll(bed.motion);
@@ -333,7 +359,7 @@ export class RoomPhysics {
 		if (rigid)
 			this.syncModels();
 		this.sofa?.ears.forEach(ear => ear.render());
-		const active = !!bed?.motion.moving || swing || !!this.grab || this.items.some(i => !i.body.isSleeping()) || !!this.sofa?.ears.some(e => e.active);
+		const active = !!bear?.playing || !!this.bear?.awake || !!bed?.motion.moving || swing || !!this.grab || this.items.some(i => !i.body.isSleeping()) || !!this.sofa?.ears.some(e => e.active);
 		this.previous = active ? now : 0;
 		return active;
 	}
@@ -342,6 +368,16 @@ export class RoomPhysics {
 		for (const {object, body} of this.items) {
 			object.position.copy(body.translation());
 			object.quaternion.copy(body.rotation());
+		}
+		if (this.bear && this.room.bear) {
+			const bear = this.room.bear, {root, limbs} = this.bear;
+			const inverse = this.hingeRotation.copy(root.rotation()).invert();
+			const origin = root.translation();
+			limbs.forEach((body, i) => {
+				const limb = bear.limbs[i];
+				limb.position.copy(body.translation()).sub(origin).applyQuaternion(inverse);
+				limb.quaternion.copy(body.rotation()).premultiply(inverse);
+			});
 		}
 		this.room.bed?.sync();
 		this.syncWheels();
@@ -364,6 +400,8 @@ export class RoomPhysics {
 			this.chair.recline(this.lastRecline);
 			this.chair.pivot.setRotation(this.room.chair.pivot.parent.quaternion, true);
 		}
+		if (this.room.bear)
+			this.bear?.reset(this.room.bear.pose);
 		if (this.room.bed)
 			this.bed?.restore(this.room.bed.motion);
 		this.sofa?.ears.forEach(ear => ear.reset());
@@ -385,6 +423,12 @@ export class RoomPhysics {
 		const [item] = this.items.splice(index, 1);
 		if (this.grab?.item === item)
 			this.release();
+		if (this.bear && item.body === this.bear.root) {
+			if (this.grab && this.bear.limbs.includes(this.grab.item.body))
+				this.release();
+			this.bear.dispose(this.world);
+			this.bear = null;
+		}
 		if (item.body === this.bed?.body)
 			this.bed = null;
 		if (item.body === this.sofa?.body)

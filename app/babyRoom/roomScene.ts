@@ -11,6 +11,8 @@ import {RoomOcclusion} from "./roomOcclusion";
 import {BACK} from "./chairDimensions";
 import {MAT, PANELS} from "./matDimensions";
 import {DEFAULT_DESK, DeskSetting} from "./deskDimensions";
+import type {PeekabooBear} from "./models/peekabooBear";
+import {BEAR} from "./bearMotion";
 import type {BabyBed} from "./models/babyBed";
 import type {PeanutDesk} from "./models/peanutDesk";
 import type {EKeyboard} from "./models/eKeyboard";
@@ -35,6 +37,7 @@ export interface CameraPreset {
 }
 
 
+export const BEAR_POSITION: [number, number, number] = [0.19, MAT.thickness, 0.73];
 export const BED_POSITION: [number, number, number] = [-1.49, 0, 0.52];
 export const CHAIR_POSITION: [number, number, number] = [0.67, 0, -0.86];
 export const SLIPPER_POSITION: [number, number, number] = [-0.78, 0, -0.55];
@@ -48,6 +51,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 	{name: "top", label: "俯视", position: [0, 6.5, 0.01], target: [0, 0, 0]},
 	{name: "play", label: "互动", minAspect: 0.98, position: [-0.19, 2.28, 2.46], target: [-0.37, 0.12, 0.07]},
 	// Model presets are relative to the current object origin, not its startup position.
+	{name: BEAR, model: BEAR, label: "躲猫猫熊", fov: 36, minAspect: 0.89, alignYaw: true, position: [0.075, 0.248, 0.685], target: [0, 0.14, 0.03]},
 	{name: "bed", model: "bed", label: "婴儿床", fov: 37, minAspect: 1.15, alignYaw: true, position: [-1.36, 1.21, 1.91], target: [0, 0.436, 0]},
 	{name: "ekeyboard", model: "ekeyboard", label: "电子琴", fov: 40, minAspect: 1.44, alignYaw: true, position: [0.064, 0.369, 0.361], target: [0, 0.048, -0.015]},
 	{name: "peanut-desk", model: "peanut-desk", label: "花生桌", fov: 40, minAspect: 1.1, alignYaw: true, position: [-0.38, 0.8, 1.14], target: [0, 0.275, -0.02]},
@@ -60,7 +64,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 ];
 
 
-export type RoomControl = {kind: "chair-power" | "chair-panel" | "drum-power" | "bed-rail"}
+export type RoomControl = {kind: "chair-power" | "chair-panel" | "drum-power" | "bed-rail" | "bear-foot"}
 	| {kind: "keyboard", key: THREE.Object3D}
 	| {kind: "swing", axis: THREE.Vector2, angle: number}
 	| {kind: "toy", index: number, plane: THREE.Plane, offset: THREE.Vector3};
@@ -105,6 +109,7 @@ export class RoomScene {
 	private studioFloor: THREE.Mesh | null = null;
 	private physics: RoomPhysics | null = null;
 	private drum: KubDrum | null = null;
+	bear: PeekabooBear | null = null;
 	bed: BabyBed | null = null;
 	private railFrame = 0;
 	keyboard: EKeyboard | null = null;
@@ -112,7 +117,7 @@ export class RoomScene {
 	chair: RockingChair | null = null;
 	private readonly pointer = new THREE.Raycaster();
 	private readonly pressHits = new WeakMap<PointerEvent, THREE.Intersection | null>();
-	private hovered: "chair-power" | "drum-power" | "bed-rail" | null = null;
+	private hovered: "chair-power" | "drum-power" | "bed-rail" | "bear-foot" | null = null;
 	private followDrum = false;
 	private readonly lastDrumPosition = new THREE.Vector3();
 	private renderPending = false;
@@ -297,6 +302,8 @@ export class RoomScene {
 			});
 		}
 		this.ao.add(object);
+		if (object.name === BEAR)
+			this.bear = object as PeekabooBear;
 		if (object.name === "bed")
 			this.bed = object as BabyBed;
 		if (object.name === "ekeyboard")
@@ -328,6 +335,10 @@ export class RoomScene {
 
 	removeModel (object: THREE.Object3D): void {
 		this.hoverPower(null);
+		if (object === this.bear) {
+			this.bear.dispose();
+			this.bear = null;
+		}
 		if (object === this.bed) {
 			this.bed = null;
 			this.railFrame = 0;
@@ -479,7 +490,7 @@ export class RoomScene {
 			const ray = this.pointer;
 			if (!(this.drum && ray.intersectObject(this.drum.powerKey).length)
 				&& !(this.chair && (ray.intersectObject(this.chair.powerKey).length || ray.intersectObject(this.chair.controlPanel).length)))
-				return this.bed?.overRail(ray.ray) ? {kind: "bed-rail"} : null;
+				return this.bear?.overFoot(ray.ray) ? {kind: "bear-foot"} : this.bed?.overRail(ray.ray) ? {kind: "bed-rail"} : null;
 		}
 		return this.controlFor(this.firstVisibleHit(), hover);
 	}
@@ -487,6 +498,8 @@ export class RoomScene {
 	controlFor (hit: THREE.Intersection | null, hover = false): RoomControl | null {
 		if (!hit)
 			return null;
+		if (this.bear?.isSwitch(hit.object, hit.point))
+			return {kind: "bear-foot"};
 		if (this.bed && (this.bed.parts.hinge.getObjectById(hit.object.id) || this.bed.parts.keepers.some(k => k.getObjectById(hit.object.id))))
 			return {kind: "bed-rail"};
 		if (!hover && this.keyboard) {
@@ -524,7 +537,7 @@ export class RoomScene {
 
 
 	hoverPower (control: RoomControl | null): void {
-		const key = control?.kind === "chair-power" || control?.kind === "drum-power" || control?.kind === "bed-rail" ? control.kind : null;
+		const key = control?.kind === "chair-power" || control?.kind === "drum-power" || control?.kind === "bed-rail" || control?.kind === "bear-foot" ? control.kind : null;
 		if (key === this.hovered)
 			return;
 		const highlight = this.hovered === "chair-power" || this.hovered === "drum-power" || key === "chair-power" || key === "drum-power";
@@ -559,6 +572,7 @@ export class RoomScene {
 	}
 
 	resetModels (): void {
+		this.bear?.reset();
 		this.bed?.motion.restore();
 		this.bed?.sync();
 		this.keyboard?.resetSound();
@@ -720,7 +734,9 @@ export class RoomScene {
 				this.railFrame = this.bed.motion.moving ? now : 0;
 				this.bed.sync();
 			}
+			this.bear?.prepare(now, !this.physics);
 			const moving = this.physics?.advance(now);
+			const blanket = this.bear?.renderCloth(now);
 			if (follow) {
 				const delta = this.lastDrumPosition.sub(this.drum.position).setY(0);
 				this.camera.position.sub(delta);
@@ -728,7 +744,7 @@ export class RoomScene {
 			}
 			if (this.drum?.powered)
 				this.drum.illuminate(now);
-			const animating = !!(rocking || moving || this.bed?.motion.moving);
+			const animating = !!(blanket || rocking || moving || this.bed?.motion.moving);
 			this.renderer.shadowMap.needsUpdate = this.shadowDirty || animating;
 			// Include the last settling step. A stationary drum's emissive
 			// animation alone doesn't change any shadow caster.
@@ -746,6 +762,7 @@ export class RoomScene {
 
 	dispose (): void {
 		this.disposed = true;
+		this.bear?.dispose();
 		this.keyboard?.dispose();
 		this.physics?.dispose();
 		this.controls.dispose();

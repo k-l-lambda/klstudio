@@ -19,12 +19,14 @@ export const pads = joints.map((joint, i) => {
 	return {x: arm ? Math.sign(joint.x) * 0.017 : 0, y: 0, z: 0.12, radius: arm ? 0.032 : 0.041};
 });
 
-// Measured in the source clip, before trimming the silent 2.76 s lead-in.
+// Source timestamps. The cleaned clip starts just before “Hello baby”.
+const voiceStart = 4.31;
+export const voiceDuration = 46.788 - voiceStart;
 const cycles = [[7.69, 8.09, 12.14, 12.4], [15.68, 16.09, 20.75, 20.99],
 	[22.85, 23.25, 28.46, 28.71], [31.55, 31.96, 37.43, 37.69]];
 const smooth = THREE.MathUtils.smoothstep;
 export const liftAt = (seconds: number) => {
-	const t = seconds + 2.76;
+	const t = seconds + voiceStart;
 	for (const [start, high, drop, end] of cycles) {
 		if (t >= start && t < end)
 			return smooth(t, start, high) * (1 - smooth(t, drop, end));
@@ -35,7 +37,7 @@ export const liftAt = (seconds: number) => {
 // 50 ms RMS samples of the supplied voice track, quantized to 0–9. Interpolate
 // for the jaw rather than starting a second clock that can drift from audio.
 const envelope =
-	"0000000000000200000000000000000778995787875760000058225045500007709910099996000000996258800018999700"
+	"778995787875760000058225045500007709910099996000000996258800018999700"
 	+ "0000000000000000000000000000000000000000000000053020436099810899996136304686799976322103500299898000"
 	+ "0003960463433058676766100600616766966000000000000000000000000000000000000000000000000000000000000000"
 	+ "0000006100899993000500404646967000000000000000000000000000039600037534000434479800000000000000000000"

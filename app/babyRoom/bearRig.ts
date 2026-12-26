@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
-import {BearPose, joints, pads} from "./bearMotion";
+import {BearPose, hand, joints, pads} from "./bearMotion";
+import type {ClothGrip} from "./blanketCloth";
 
 
 const C = RAPIER.ColliderDesc;
 const V = THREE.Vector3, Q = THREE.Quaternion;
+const hands = [hand(-1), hand(1)];
 const zero = new V();
 const arm = (i: number) => i === 1 || i === 2;
 
@@ -60,6 +62,27 @@ export class BearRig {
 		const force = this.speed.subVectors(target, point).multiplyScalar(240).addScaledVector(velocity, -1.3);
 		body.applyImpulseAtPoint(force.clampLength(0, 22).multiplyScalar(dt), point, true);
 		this.root.applyImpulse(force.copy(this.root.linvel()).multiplyScalar(-14 * dt), true);
+	}
+
+	// Each stitch is a tension-only tether. Draped fabric takes up slack
+	// before pulling a hand, and can never push the arm away from the user.
+	pullBlanket (dt: number, grip: ClothGrip): void {
+		let loaded = false;
+		for (let i = 0; i < hands.length; ++i) {
+			const arm = this.limbs[i + 1];
+			const p = this.lever.copy(hands[i]).applyQuaternion(arm.rotation()).add(arm.translation());
+			const dir = this.axis.subVectors(grip.target, p);
+			const stretch = dir.length() - grip.span[i] - 0.003;
+			if (stretch <= 0)
+				continue;
+			dir.normalize();
+			const velocity = this.speed.copy(arm.angvel()).cross(this.torque.subVectors(p, arm.worldCom())).add(arm.linvel());
+			const force = THREE.MathUtils.clamp(156 * stretch - 1.65 * velocity.dot(dir), 0, 12);
+			arm.applyImpulseAtPoint(dir.multiplyScalar(force * dt), p, true);
+			loaded = true;
+		}
+		if (loaded)
+			this.root.applyImpulse(this.speed.copy(this.root.linvel()).multiplyScalar(-13 * dt), true);
 	}
 
 	get awake (): boolean {

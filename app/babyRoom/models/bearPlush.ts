@@ -15,18 +15,34 @@ export const plush = (refresh: () => void) => {
 		color: new THREE.Color(hex).convertSRGBToLinear(), map, bumpMap: map, bumpScale: bump,
 		roughness: 0.95, envMapIntensity: 0.44, vertexColors: true,
 	});
-	const honey = dye(0xd7b287, 0.00094), ivory = dye(0xffe9c7, 0.00036), cocoa = dye(0x61341f, 0.00024);
+	const honey = dye(0xd7b287, 0.00094), ivory = dye(0xfffcf5, 0.00024), cocoa = dye(0x61341f, 0.00024);
 	let seed = 2139;
 	const random = () => {
 		seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
 		return seed / 4294967296;
 	};
 
+	// Dense white velour has a finer, much more even nap than the long
+	// honey-coloured stuffing. Keep it separate from the photographic tile.
+	const fibers = new Uint8Array(128 * 128 * 4);
+	for (let i = 0; i < fibers.length; i += 4) {
+		fibers[i] = fibers[i + 1] = fibers[i + 2] = 199 + random() * 56;
+		fibers[i + 3] = 255;
+	}
+	const velour = new THREE.DataTexture(fibers, 128, 128, THREE.RGBAFormat);
+	velour.wrapS = velour.wrapT = THREE.RepeatWrapping;
+	velour.magFilter = THREE.LinearFilter;
+	velour.minFilter = THREE.LinearMipmapLinearFilter;
+	velour.generateMipmaps = velour.needsUpdate = true;
+	ivory.map = ivory.bumpMap = velour;
+
 	// Irregular stuffed sections, with shallow dart seams and darker roots.
 	// Tufts use one tapered triangle each and the same lighting as the skin.
 	const section = (parent: THREE.Group, name: string, centre: Vec, radii: Vec, material = honey,
-		count = 1200, tilt = 0) => {
-		const geo = new THREE.SphereGeometry(1, count >= 8000 ? 56 : 32, count >= 8000 ? 36 : 22);
+		count = 1200, bare = (p: THREE.Vector3) => name === "foot" && p.z > 0.02) => {
+		const geo = name === "chin" ? new THREE.SphereGeometry(1, 32, 14, 0, Math.PI, Math.PI / 2, Math.PI / 2)
+			: name === "sole" ? new THREE.SphereGeometry(1, 36, 24, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2)
+				: new THREE.SphereGeometry(1, count >= 8000 ? 56 : 32, count >= 8000 ? 36 : 22);
 		// Keep the converging UVs off the broad face of the raised paws.
 		if (name === "paw" || name === "arm")
 			geo.rotateZ(Math.PI / 2);
@@ -51,6 +67,8 @@ export const plush = (refresh: () => void) => {
 				v.x += Math.sign(centre[0]) * (0.36 * z - 0.22);
 				v.y = y * (1 + 0.09 * z) - 0.12 * (1 - z * z);
 			}
+			if (name === "ear" || name === "lining")
+				v.z += (name === "ear" ? 0.55 : 1.4) * (x * x + 0.35 * y * y - 0.7 * x * Math.sign(centre[0]));
 			if (name === "nose")
 				v.x *= 1 + 0.3 * y;
 			if (name === "muzzle")
@@ -65,7 +83,10 @@ export const plush = (refresh: () => void) => {
 			p.fromBufferAttribute(position, i);
 			const shade = shape(p);
 			position.setXYZ(i, p.x, p.y, p.z);
-			uv.setXY(i, uv.getX(i) * repeat, uv.getY(i) * Math.PI * ry / 0.076);
+			if (name === "sole")
+				uv.setXY(i, 0.5 + 0.5 * p.x / rx, 0.5 + 0.5 * p.y / ry);
+			else
+				uv.setXY(i, uv.getX(i) * repeat, uv.getY(i) * Math.PI * ry / 0.076);
 			colors.push(shade, shade, shade);
 		}
 		geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
@@ -73,7 +94,6 @@ export const plush = (refresh: () => void) => {
 		const skin = new THREE.Mesh(geo, material);
 		skin.name = name;
 		skin.position.set(...centre);
-		skin.rotation.x = tilt;
 		parent.add(skin);
 		if (!count)
 			return skin;
@@ -83,10 +103,12 @@ export const plush = (refresh: () => void) => {
 		for (let i = 0; i < count; i++) {
 			const y = random() * 2 - 1, angle = random() * Math.PI * 2, r = Math.sqrt(1 - y * y);
 			p.set(r * Math.cos(angle), y, r * Math.sin(angle));
-			if (name === "foot" && p.z > 0.49)
-				continue; // Leave the embroidered pad clear of the longer pile.
+			if (name === "sole" && p.z <= 0 || name === "chin" && (p.y > -0.06 || p.z < 0))
+				continue;
 			n.set(p.x / rx, p.y / ry, p.z / rz).normalize();
 			const shade = shape(p) * (0.78 + 0.34 * random());
+			if (bare(p))
+				continue;
 			across.set(random() - 0.5, random() - 0.5, random() - 0.5).cross(n).normalize();
 			along.crossVectors(n, across);
 			const h = length * (0.43 + random() * 0.66), w = h * (0.09 + random() * 0.23);

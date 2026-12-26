@@ -1,7 +1,7 @@
 import {strict as assert} from "assert";
 import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
-import {BearPose, hand, joints, liftAt, mouthAt} from "../app/babyRoom/bearMotion";
+import {BearPose, hand, joints, liftAt, mouthAt, voiceDuration} from "../app/babyRoom/bearMotion";
 import {BearRig} from "../app/babyRoom/bearRig";
 import {MAT, PANELS} from "../app/babyRoom/matDimensions";
 import {createPanelBody, createWorld, linkPanels, STEP, stepWithMat} from "../app/babyRoom/roomBodies";
@@ -23,11 +23,11 @@ const perform = () => {
 	assert.equal(rig.limbs.length, 5);
 	assert.equal(joints[4].name, "left-leg");
 	assert(joints[4].x > 0);
-	assert.equal(mouthAt(0), 0);
-	assert(mouthAt(1.8) > 0.4);
+	assert(mouthAt(0) > 0.5, "the first syllable starts immediately");
+	assert.equal(mouthAt(voiceDuration + 0.1), 0);
 	let hidden = false, cycles = 0;
 	for (let i = 0; i < 49 / STEP; i++) {
-		const t = i * STEP, playing = t < 44.03;
+		const t = i * STEP, playing = t < voiceDuration;
 		pose.set(t, playing);
 		rig.step(STEP, pose, playing);
 		world.step();

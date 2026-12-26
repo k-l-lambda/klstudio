@@ -65,6 +65,7 @@ export const CAMERA_PRESETS: CameraPreset[] = [
 
 
 export type RoomControl = {kind: "chair-power" | "chair-panel" | "drum-power" | "bed-rail" | "bear-foot"}
+	| {kind: "blanket", uv: THREE.Vector2, point: THREE.Vector3, plane: THREE.Plane}
 	| {kind: "keyboard", key: THREE.Object3D}
 	| {kind: "swing", axis: THREE.Vector2, angle: number}
 	| {kind: "toy", index: number, plane: THREE.Plane, offset: THREE.Vector3};
@@ -498,6 +499,10 @@ export class RoomScene {
 	controlFor (hit: THREE.Intersection | null, hover = false): RoomControl | null {
 		if (!hit)
 			return null;
+		if (!hover && hit.object === this.bear?.blanket.mesh && hit.uv) {
+			const plane = new THREE.Plane().setFromNormalAndCoplanarPoint(this.camera.getWorldDirection(new THREE.Vector3()), hit.point);
+			return {kind: "blanket", uv: hit.uv, point: hit.point, plane};
+		}
 		if (this.bear?.isSwitch(hit.object, hit.point))
 			return {kind: "bear-foot"};
 		if (this.bed && (this.bed.parts.hinge.getObjectById(hit.object.id) || this.bed.parts.keepers.some(k => k.getObjectById(hit.object.id))))
@@ -527,6 +532,14 @@ export class RoomScene {
 			axis: this.chair.dragAxis(hit.point, this.camera, canvas.clientWidth, canvas.clientHeight)};
 	}
 
+
+	dragBlanket (e: PointerEvent, plane: THREE.Plane): void {
+		const grip = this.bear?.blanket.grip;
+		if (grip) {
+			this.cast(e.clientX, e.clientY);
+			this.pointer.ray.intersectPlane(plane, grip.target);
+		}
+	}
 
 	dragToy (e: PointerEvent, hit: Extract<RoomControl, {kind: "toy"}>): void {
 		this.cast(e.clientX, e.clientY);

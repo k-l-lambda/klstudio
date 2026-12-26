@@ -2,6 +2,7 @@ import * as THREE from "three";
 import * as RAPIER from "@dimforge/rapier3d-compat";
 import {BearPose, hand, joints, pads} from "./bearMotion";
 import type {ClothGrip} from "./blanketCloth";
+import type {EarGrip} from "./bearEar";
 
 
 const C = RAPIER.ColliderDesc;
@@ -46,7 +47,7 @@ export class BearRig {
 			if (!i)
 				pad(child, C.ball(0.032).setTranslation(0, 0.045, 0.065), 0.008);
 			else {
-				const tube = C.capsule(0.045, arm(i) ? 0.029 : 0.036).setRotation(new Q().setFromAxisAngle(new V(1, 0, 0), Math.PI / 2));
+				const tube = C.capsule(0.045, arm(i) ? 0.027 : 0.036).setRotation(new Q().setFromAxisAngle(new V(1, 0, 0), Math.PI / 2));
 				pad(child, tube.setTranslation(x * 0.5, 0, 0.061), 0.037);
 			}
 			const data = RAPIER.JointData.spherical(joint, zero);
@@ -83,6 +84,22 @@ export class BearRig {
 		}
 		if (loaded)
 			this.root.applyImpulse(this.speed.copy(this.root.linvel()).multiplyScalar(-13 * dt), true);
+	}
+
+	// Pull through the sewn edge only once the fabric is taut. Use the
+	// actual seam point on the head so a lift also turns the neck.
+	pullEar (dt: number, {target, seam, span}: EarGrip): void {
+		const head = this.limbs[0];
+		const p = this.lever.copy(seam).applyQuaternion(head.rotation()).add(head.translation());
+		const dir = this.axis.subVectors(target, p);
+		const stretch = dir.length() - span - 0.002;
+		if (stretch <= 0)
+			return;
+		dir.normalize();
+		const velocity = this.speed.copy(head.angvel()).cross(this.torque.subVectors(p, head.worldCom())).add(head.linvel());
+		const force = THREE.MathUtils.clamp(240 * stretch - 2.6 * velocity.dot(dir), 0, 22);
+		head.applyImpulseAtPoint(dir.multiplyScalar(force * dt), p, true);
+		this.root.applyImpulse(this.speed.copy(this.root.linvel()).multiplyScalar(-14 * dt), true);
 	}
 
 	get awake (): boolean {

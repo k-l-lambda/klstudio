@@ -6,6 +6,15 @@ import * as THREE from "three";
 const pile = new URL("../../assets/baby-room/bear-pile.png", import.meta.url).href;
 type Vec = [number, number, number];
 const V = THREE.Vector3;
+const longPile = 0.008;
+
+// Axial position and cross-section radii in mm. Narrow shoulder, soft
+// crook, then one broad, flattened mitten rather than a ball at the wrist.
+const armProfile = new THREE.CatmullRomCurve3([
+	new V(-24, 0, 0), new V(-19, 14, 15), new V(-7, 22, 22), new V(12, 24, 23),
+	new V(39, 22, 21), new V(66, 24, 23), new V(93, 28, 28), new V(117, 32, 32),
+	new V(134, 31, 31), new V(147, 24, 23), new V(157, 13, 11), new V(161, 0, 0),
+]);
 
 export const plush = (refresh: () => void) => {
 	const map = new THREE.TextureLoader().load(pile, refresh);
@@ -36,18 +45,41 @@ export const plush = (refresh: () => void) => {
 	velour.generateMipmaps = velour.needsUpdate = true;
 	ivory.map = ivory.bumpMap = velour;
 
+	const arm = (parent: THREE.Group, sign: number) => {
+		const geo = new THREE.SphereGeometry(1, 36, 44);
+		const {position, uv} = geo.attributes;
+		const colors: number[] = [], profile = new V();
+		for (let i = 0; i < position.count; ++i) {
+			const u = uv.getX(i), angle = u * 2 * Math.PI;
+			const {x: z, y: rx, z: ry} = armProfile.getPoint(uv.getY(i), profile);
+			const palm = THREE.MathUtils.smoothstep(z, 54, 143);
+			const axis = 17 * THREE.MathUtils.smoothstep(z, -17, 122) - 6 * (1 - THREE.MathUtils.smoothstep(z, -24, 32));
+			const bow = 6 * palm - 5 * Math.sin(Math.PI * (z + 24) / 185) - 6 * THREE.MathUtils.smoothstep(z, 130, 161);
+			const y = -Math.sin(angle);
+			position.setXYZ(i, (sign * axis - rx * Math.cos(angle)) / 1000, (bow + ry * y) / 1000, z / 1000);
+			uv.setXY(i, u * 2, (z + 24) / 76);
+			const shade = 0.8 + 0.2 * THREE.MathUtils.smoothstep(z, -15, 44) - 0.16 * Math.max(0, -y) ** 3;
+			colors.push(shade, shade, shade);
+		}
+		geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+		geo.setAttribute("nap", new THREE.BufferAttribute(new Float32Array(position.count).fill(longPile), 1));
+		geo.computeVertexNormals();
+		const sleeve = new THREE.Mesh(geo, honey);
+		sleeve.name = "arm";
+		parent.add(sleeve);
+	};
+
 	// Irregular stuffed sections, with shallow dart seams and darker roots.
-	// Tufts use one tapered triangle each and the same lighting as the skin.
+	// The shell length in local units survives batching with the skin.
 	const section = (parent: THREE.Group, name: string, centre: Vec, radii: Vec, material = honey,
-		count = 1200, bare = (p: THREE.Vector3) => name === "foot" && p.z > 0.02) => {
+		length = material === honey ? longPile : 0.0014) => {
+		const dense = name === "belly" || name === "cheeks";
 		const geo = name === "chin" ? new THREE.SphereGeometry(1, 32, 14, 0, Math.PI, Math.PI / 2, Math.PI / 2)
 			: name === "sole" ? new THREE.SphereGeometry(1, 36, 24, 0, Math.PI * 2, 0, Math.PI / 2).rotateX(Math.PI / 2)
-				: new THREE.SphereGeometry(1, count >= 8000 ? 56 : 32, count >= 8000 ? 36 : 22);
-		// Keep the converging UVs off the broad face of the raised paws.
-		if (name === "paw" || name === "arm")
-			geo.rotateZ(Math.PI / 2);
+				: new THREE.SphereGeometry(1, dense ? 56 : 32, dense ? 36 : 22);
 		const {position, uv} = geo.attributes;
 		const colors: number[] = [], p = new V();
+		const nap = new Float32Array(position.count);
 		const [rx, ry, rz] = radii;
 		const shape = (v: THREE.Vector3) => {
 			const {x, y, z} = v;
@@ -62,11 +94,6 @@ export const plush = (refresh: () => void) => {
 				v.z += 0.08 * Math.max(0, -y) - 0.044 * Math.exp(-((Math.abs(x) - 0.35) ** 2 + y * y) * 55);
 				v.y = y < -0.5 ? y + 0.16 * (y + 0.5) ** 2 : y;
 			}
-			if (name === "arm") {
-				// The shoulder seam tucks into the torso; the paw flares out.
-				v.x += Math.sign(centre[0]) * (0.36 * z - 0.22);
-				v.y = y * (1 + 0.09 * z) - 0.12 * (1 - z * z);
-			}
 			if (name === "ear" || name === "lining")
 				v.z += (name === "ear" ? 0.55 : 1.4) * (x * x + 0.35 * y * y - 0.7 * x * Math.sign(centre[0]));
 			if (name === "nose")
@@ -76,7 +103,12 @@ export const plush = (refresh: () => void) => {
 			const crease = name === "belly" || name === "muzzle" || name === "cheeks" && z < 0 ? seam : 0;
 			v.set(v.x * rx, v.y * ry, v.z * rz);
 			v.multiplyScalar(1 - 0.018 * crease + 0.009 * Math.sin(17 * x + y * 9) * Math.cos(16 * z + y * 6));
-			return 1 - 0.18 * crease - 0.22 * Math.max(0, -y) ** 3 - (name === "arm" ? 0.18 * Math.max(0, -z) : 0);
+			// A thin patch hugging the ellipsoidal muzzle, not a projecting button.
+			if (name === "nose") {
+				const r2 = (v.x / 0.043) ** 2 + ((v.y + 0.009) / 0.031) ** 2;
+				v.z += 0.034 * (Math.sqrt(Math.max(0, 1 - r2)) - 1);
+			}
+			return 1 - 0.18 * crease - 0.22 * Math.max(0, -y) ** 3;
 		};
 		const repeat = Math.max(2, Math.round(Math.PI * (rx + rz) / 0.078));
 		for (let i = 0; i < position.count; i++) {
@@ -88,55 +120,28 @@ export const plush = (refresh: () => void) => {
 			else
 				uv.setXY(i, uv.getX(i) * repeat, uv.getY(i) * Math.PI * ry / 0.076);
 			colors.push(shade, shade, shade);
+			// Blend the cuff into the white sole, and keep the inner face of
+			// the white ear insert from growing through the fabric backing.
+			let scale = 1;
+			if (name === "foot")
+				scale = 1 - THREE.MathUtils.smoothstep(p.z, 0.012, 0.022);
+			if (name === "ear" && geo.attributes.normal.getZ(i) > 0)
+				scale = THREE.MathUtils.smoothstep(Math.hypot((p.x - Math.sign(centre[0]) * 0.004) / 0.016, (p.y - 0.003) / 0.018), 0.88, 1.32);
+			if (name === "muzzle" && p.z > 0)
+				scale = THREE.MathUtils.smoothstep(Math.hypot(p.x / 0.017, (p.y - 0.009) / 0.012), 0.95, 1.25);
+			if (name === "lining")
+				scale = Math.max(0, geo.attributes.normal.getZ(i));
+			nap[i] = length * scale;
 		}
 		geo.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+		if (length)
+			geo.setAttribute("nap", new THREE.BufferAttribute(nap, 1));
 		geo.computeVertexNormals();
 		const skin = new THREE.Mesh(geo, material);
 		skin.name = name;
 		skin.position.set(...centre);
 		parent.add(skin);
-		if (!count)
-			return skin;
-		const verts: number[] = [], normals: number[] = [], shades: number[] = [], uvs: number[] = [];
-		const n = new V(), across = new V(), along = new V(), v = new V();
-		const length = material === honey ? 0.0037 : 0.0014;
-		for (let i = 0; i < count; i++) {
-			const y = random() * 2 - 1, angle = random() * Math.PI * 2, r = Math.sqrt(1 - y * y);
-			p.set(r * Math.cos(angle), y, r * Math.sin(angle));
-			if (name === "sole" && p.z <= 0 || name === "chin" && (p.y > -0.06 || p.z < 0))
-				continue;
-			n.set(p.x / rx, p.y / ry, p.z / rz).normalize();
-			const shade = shape(p) * (0.78 + 0.34 * random());
-			if (bare(p))
-				continue;
-			across.set(random() - 0.5, random() - 0.5, random() - 0.5).cross(n).normalize();
-			along.crossVectors(n, across);
-			const h = length * (0.43 + random() * 0.66), w = h * (0.09 + random() * 0.23);
-			const u = random(), t = random();
-			for (const s of [-1, 1, 0]) {
-				v.copy(p).addScaledVector(n, s ? -0.00045 : h);
-				if (s)
-					v.addScaledVector(across, s * w);
-				else {
-					v.addScaledVector(along, h * (0.65 + random() * 0.6));
-					v.y -= 0.45 * h;
-				}
-				verts.push(v.x, v.y, v.z);
-				normals.push(n.x, n.y, n.z);
-				uvs.push(u + s * 0.007, t + (s ? 0 : 0.04));
-				const a = shade * (s ? 0.95 : 1.16);
-				shades.push(a, a, a);
-			}
-		}
-		const fur = new THREE.BufferGeometry();
-		for (const [attribute, values] of [["position", verts], ["normal", normals], ["color", shades], ["uv", uvs]] as const)
-			fur.setAttribute(attribute, new THREE.Float32BufferAttribute(values, attribute === "uv" ? 2 : 3));
-		const tufts = new THREE.Mesh(fur, material);
-		tufts.name = "pile";
-		tufts.position.copy(skin.position);
-		tufts.quaternion.copy(skin.quaternion);
-		parent.add(tufts);
 		return skin;
 	};
-	return {section, honey, ivory, cocoa};
+	return {section, arm, honey, ivory, cocoa};
 };

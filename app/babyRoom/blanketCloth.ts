@@ -53,8 +53,10 @@ export class BlanketCloth {
 		{part: 0, local: new V(0, 0.061, 0), radius: 0.081},
 		{part: 0, local: new V(0, 0.046, 0.074), radius: 0.04},
 		...[3, 4].flatMap(part => [
-			{part, local: new V(0, 0.002, 0.12), radius: 0.046},
-			{part, local: new V(0, 0.002, 0.06), radius: 0.042},
+			// Keep the light sheet above the long pile even where the rigid
+			// contact model deliberately compresses it under load.
+			{part, local: new V(0, 0.002, 0.12), radius: 0.051},
+			{part, local: new V(0, 0.002, 0.06), radius: 0.046},
 		]),
 	].map(c => ({...c, centre: new V()}));
 	private readonly d = new V();

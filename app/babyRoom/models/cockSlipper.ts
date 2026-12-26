@@ -143,6 +143,7 @@ const fleece = () => {
 	}
 	const geo = g.finish();
 	const color = geo.attributes.color;
+	const nap = new Float32Array(color.count);
 	const gold = new THREE.Color("#ffce33").convertSRGBToLinear();
 	const blue = new THREE.Color("#355f84").convertSRGBToLinear();
 	const lining = new THREE.Color("#fff1dc").convertSRGBToLinear();
@@ -151,15 +152,39 @@ const fleece = () => {
 			const k = j * (cols + 1) + i, ao = color.getX(k);
 			const tint = j >= 26 ? lining : i >= 2.5 * samples && i <= half * samples ? gold : blue;
 			color.setXYZ(k, tint.r * ao, tint.g * ao, tint.b * ao);
+			nap[k] = j >= 26 ? 1 : 1.7 * Math.min(1, j / 2);
 		}
 	}
+	geo.setAttribute("nap", new THREE.BufferAttribute(nap, 1));
 	return geo;
+};
+
+// Sample a millimetre-scale copy of the actual patch alpha. Include a
+// margin so even the narrow stitched outline stays clear of leaning pile.
+const stitchMask = (canvas: HTMLCanvasElement, face: boolean) => {
+	const stencil = document.createElement("canvas");
+	const w = stencil.width = face ? 128 : 32, h = stencil.height = face ? 64 : 19;
+	const ctx = stencil.getContext("2d")!;
+	ctx.imageSmoothingQuality = "high";
+	ctx.drawImage(canvas, 0, 0, w, h);
+	const alpha = ctx.getImageData(0, 0, w, h).data;
+	return (u: number, v: number) => {
+		const x = Math.floor(u * w), y = Math.floor((1 - v) * h);
+		for (let j = Math.max(0, y - 2); j <= Math.min(h - 1, y + 2); j++) {
+			for (let i = Math.max(0, x - 2); i <= Math.min(w - 1, x + 2); i++) {
+				if (alpha[4 * (j * w + i) + 3] > 12)
+					return true;
+			}
+		}
+		return false;
+	};
 };
 
 // Follow the mesh at the stitch line. Only triangles under the patch are
 // copied, so the emblem and the eyes cannot bleed through into the lining.
 const patch = (root: THREE.Group, skin: THREE.BufferGeometry, canvas: HTMLCanvasElement, face: boolean, side: number) => {
-	const {position, normal} = skin.attributes, idx = skin.index!;
+	const {position, normal, nap} = skin.attributes, idx = skin.index!;
+	const stitched = stitchMask(canvas, face), sampled = new Uint8Array(position.count);
 	const vertices: number[] = [], normals: number[] = [], uv: number[] = [];
 	for (let i = 0; i < idx.count; i += 3) {
 		const k = idx.getX(i);
@@ -176,6 +201,11 @@ const patch = (root: THREE.Group, skin: THREE.BufferGeometry, canvas: HTMLCanvas
 			else {
 				const dx = p.x + 14, dz = p.z - 35;
 				uv.push(0.5 + (0.51 * dx - 0.86 * dz) / 32, 0.5 - side * (0.86 * dx + 0.51 * dz) / 19);
+			}
+			if (!sampled[l]) {
+				sampled[l] = 1;
+				if (stitched(uv[uv.length - 2], uv[uv.length - 1]))
+					nap.setX(l, 0);
 			}
 			// A normal offset avoids lifting the print off the curved toe.
 			p.addScaledVector(n, 0.28);

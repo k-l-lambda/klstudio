@@ -4,11 +4,13 @@ import {MAT, PANELS} from "./matDimensions";
 import {DESK, legs} from "./deskDimensions";
 import {KEYBOARD} from "./keyboardDimensions";
 import {BED} from "./bedDimensions";
+import {BEAR, pads} from "./bearMotion";
+import type {PeekabooBear} from "./models/peekabooBear";
 import {BedMotion, CASTERS, HINGE, TRAIL} from "./bedMotion";
 
 // One local frame per moving volume, in metres. The cradle and backrest
 // share the stand's receiver ID so the chair never shadows itself twice.
-const frames = [...PANELS, "left-slipper", "right-slipper", "tiger-sofa", "kub-drum", "peanut-desk", "rocking-chair", "cradle", "backrest", "ekeyboard", "keyboard-housing", "bed"];
+const frames = [...PANELS, "left-slipper", "right-slipper", "tiger-sofa", "kub-drum", "peanut-desk", "rocking-chair", "cradle", "backrest", "ekeyboard", "keyboard-housing", "bed", BEAR];
 const id = (name: string) => frames.indexOf(name);
 const visible = (object: THREE.Object3D): boolean => {
 	for (let p = object; p; p = p.parent) {
@@ -36,6 +38,7 @@ const occlusion = `
 	uniform float aoDeskHeight;
 	uniform vec2 aoWheel[4];
 	uniform vec2 aoRail;
+	uniform vec4 aoBear[5];
 
 	float contactAO(vec3 v, vec3 n, float r, float reach) {
 		float gap = max(0.0, length(v) - r);
@@ -150,6 +153,14 @@ const occlusion = `
 		p = (aoFrames[${id("tiger-sofa")}] * vec4(aoPosition, 1.0)).xyz;
 		if (aoOwner != ${id("tiger-sofa")} && dot(p,p) < 0.64)
 			visibility *= 1.0 - 0.83 * sofaAO(p, mat3(aoFrames[${id("tiger-sofa")}]) * worldNormal);
+		p = (aoFrames[${id(BEAR)}] * vec4(aoPosition, 1.0)).xyz;
+		if (aoOwner != ${id(BEAR)} && dot(p,p) < 0.2) {
+			n = mat3(aoFrames[${id(BEAR)}]) * worldNormal;
+			float bear = blockAO(p - vec3(0.0, 0.077, 0.0), n, vec3(0.074, 0.077, 0.074), 0.048, 0.14);
+			for (int i = 0; i < 5; ++i)
+				bear = max(bear, ballAO(aoPosition, worldNormal, aoBear[i]));
+			visibility *= 1.0 - 0.78 * bear;
+		}
 		p = (aoFrames[${id("bed")}] * vec4(aoPosition, 1.0)).xyz;
 		if (aoOwner != ${id("bed")} && dot(p,p) < 1.96)
 			visibility *= 1.0 - 0.81 * bedAO(p, mat3(aoFrames[${id("bed")}]) * worldNormal);
@@ -196,6 +207,8 @@ export class RoomOcclusion {
 	private readonly materials = new WeakMap<THREE.Material, Map<number, THREE.Material>>();
 	private readonly deskHeight = {value: 0};
 	private readonly wheels = new Float32Array(CASTERS.length * 2);
+	private readonly bear = new Float32Array(5 * 4);
+	private readonly centre = new THREE.Vector3();
 	private readonly rail = new THREE.Vector2();
 	private readonly bounds = new THREE.Vector2();
 	private readonly room: THREE.Vector2;
@@ -241,6 +254,11 @@ export class RoomOcclusion {
 				this.wheels[2 * i + 1] = CASTERS[i].z + TRAIL * Math.cos(yaw);
 			});
 		}
+		const toy = this.sources.get(id(BEAR)) as PeekabooBear | undefined;
+		toy?.limbs.forEach((limb, i) => {
+			this.centre.copy(pads[i]).applyMatrix4(limb.matrixWorld).toArray(this.bear, 4 * i);
+			this.bear[4 * i + 3] = pads[i].radius;
+		});
 		this.deskHeight.value = height;
 		if (studio)
 			this.bounds.set(99, 99);
@@ -278,6 +296,7 @@ export class RoomOcclusion {
 			shader.uniforms.aoOwner = {value: owner};
 			shader.uniforms.aoDeskHeight = this.deskHeight;
 			shader.uniforms.aoWheel = {value: this.wheels};
+			shader.uniforms.aoBear = {value: this.bear};
 			shader.uniforms.aoRail = {value: this.rail};
 			shader.uniforms.aoRoom = {value: this.bounds};
 			shader.vertexShader = "varying vec3 aoPosition;\n" + shader.vertexShader.replace("#include <project_vertex>", `

@@ -80,7 +80,8 @@
 		</div>
 		<div class="toast" v-if="toast" role="status">{{toast}}</div>
 
-		<div v-if="preset === 'bed' || studioModel === 'bed'" class="hint">轻触活动护栏或插槽开合 · 拖动床架移动</div>
+		<div v-if="preset === 'peekaboo-bear' || studioModel === 'peekaboo-bear'" class="hint">拖动小毯子 · 轻触小熊左脚（正面右侧刺绣脚掌）开始或停止躲猫猫</div>
+		<div v-else-if="preset === 'bed' || studioModel === 'bed'" class="hint">轻触活动护栏或插槽开合 · 拖动床架移动</div>
 		<div v-else-if="preset === 'ekeyboard' || studioModel === 'ekeyboard'" class="hint">轻触琴键、彩色乐器和蓝色按钮 · 控制面板可拆装琴腿和谱架</div>
 		<div v-else-if="preset === 'peanut-desk' || studioModel === 'peanut-desk'" class="hint">展开控制面板可拆装延长段、调节脚套高度</div>
 		<div v-else-if="preset === 'mat' && !studioModel" class="hint">提起外沿向内翻折 · 拉起中缝拱起垫面</div>
@@ -93,7 +94,10 @@
 
 <script lang="ts">
 	import {defineComponent, markRaw} from "vue";
-	import {RoomScene, CAMERA_PRESETS, BED_POSITION, DESK_POSITION, DRUM_POSITION, MAT_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {RoomScene, CAMERA_PRESETS, BEAR_POSITION, BED_POSITION, DESK_POSITION, DRUM_POSITION, MAT_POSITION, CHAIR_POSITION, SLIPPER_POSITION, type RoomControl} from "../babyRoom/roomScene";
+	import {PeekabooBear} from "../babyRoom/models/peekabooBear";
+	import {BEAR} from "../babyRoom/bearMotion";
+	import {BEAR_VIEWS} from "../babyRoom/bearViews";
 	import {createBabyBed} from "../babyRoom/models/babyBed";
 	import {BED_VIEWS} from "../babyRoom/bedViews";
 	import {EKeyboard} from "../babyRoom/models/eKeyboard";
@@ -116,6 +120,7 @@
 
 
 	const models = {
+		[BEAR]: {create: (refresh: () => void) => new PeekabooBear(refresh), views: BEAR_VIEWS},
 		bed: {create: createBabyBed, views: BED_VIEWS},
 		ekeyboard: {create: (refresh: () => void) => new EKeyboard(refresh), views: KEYBOARD_VIEWS},
 		"peanut-desk": {create: () => new PeanutDesk(), views: DESK_VIEWS},
@@ -203,6 +208,7 @@
 				this.studioModel = typeof query.model === "string" && Object.hasOwn(models, query.model) ? query.model : "sofa";
 			}
 			else {
+				this.room.addModel(new PeekabooBear(() => this.room?.requestRender()), {position: BEAR_POSITION, rotationY: -0.14});
 				this.room.addModel(createBabyBed(), {position: BED_POSITION, rotationY: Math.PI / 2});
 				this.room.addModel(new PeanutDesk(), {position: DESK_POSITION, rotationY: -0.18});
 				this.room.addKeyboard(new EKeyboard(() => this.room?.requestRender()));
@@ -293,6 +299,8 @@
 					this.keyboard.stand = query.stand === "1";
 				this.adjustKeyboard();
 			}
+			if (this.studioModel === BEAR && query.covered === "1")
+				this.room.bear?.reset(true);
 			if (this.studioModel === "mat" && query.matFold === "1")
 				this.poseStudioMat(MAT_VIEWS[0].fold);
 			if (typeof query.cam === "string") {
@@ -434,11 +442,15 @@
 				this.updateHud(event, hit);
 				if (!hit)
 					return;
-				// A tap toggles the gate. Let the physics grab (or studio orbit)
-				// handle drags on the same surface as it did on a fixed rail.
-				if (hit.kind === "bed-rail") {
+				// Wait for a tap; allow physics grabs and studio orbit on a drag.
+				if (hit.kind === "bed-rail" || hit.kind === "bear-foot") {
 					this.press = {id: event.pointerId, x: event.clientX, y: event.clientY, hit};
 					return;
+				}
+				if (hit.kind === "blanket") {
+					this.clearAngle();
+					this.room.bear?.blanket.hold(hit.uv, hit.point);
+					this.room.requestRender();
 				}
 				if (hit.kind === "keyboard") {
 					const message = this.room.keyboard?.play(hit.key);
@@ -472,10 +484,12 @@
 				if (start.id !== event.pointerId)
 					return;
 				const hit = start.hit;
-				if (hit.kind === "bed-rail" && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 9)
+				if ((hit.kind === "bed-rail" || hit.kind === "bear-foot") && Math.hypot(event.clientX - start.x, event.clientY - start.y) >= 9)
 					this.press = null;
 				if (hit.kind === "swing")
 					this.room?.chair?.drag(hit.angle + (event.clientX - start.x) * hit.axis.x + (event.clientY - start.y) * hit.axis.y);
+				else if (hit.kind === "blanket")
+					this.room?.dragBlanket(event, hit.plane);
 				else if (hit.kind === "toy")
 					this.room?.dragToy(event, hit);
 				this.room?.requestRender();
@@ -485,6 +499,8 @@
 				if (!this.press || ("pointerId" in event && this.press.id !== event.pointerId))
 					return;
 				const hit = this.press.hit;
+				if (hit.kind === "blanket")
+					this.room?.bear?.blanket.release();
 				if (hit.kind === "keyboard")
 					this.room?.keyboard?.release(hit.key);
 				if (hit.kind === "swing")
@@ -505,7 +521,12 @@
 				this.cancelControl(event);
 				if (Math.hypot(event.clientX - press.x, event.clientY - press.y) >= 9)
 					return;
-				if (press.hit.kind === "bed-rail")
+				if (press.hit.kind === "bear-foot") {
+					this.clearAngle();
+					this.room?.bear?.toggle();
+					this.room?.requestRender();
+				}
+				else if (press.hit.kind === "bed-rail")
 					this.toggleRail();
 				else if (press.hit.kind === "drum-power")
 					this.togglePower();
@@ -595,6 +616,10 @@
 				this.angle = angle;
 				this.hideHud();
 				this.preset = this.studioModel;
+				if (this.room.bear) {
+					this.room.bear.reset(!!BEAR_VIEWS[angle - 1].covered);
+					this.room.requestRender();
+				}
 				if (this.studioModel === "ekeyboard") {
 					const {legs, stand} = KEYBOARD_VIEWS[angle - 1];
 					this.keyboard = {legs, stand};
@@ -658,6 +683,7 @@
 					values.push(n(roll, 3));
 				const query = {...this.$route.query, cam: values.join(","), view: !this.studioModel && this.showChair ? "rocking-chair" : undefined, angle: undefined,
 					model: this.views.length ? this.studioModel : undefined,
+					covered: this.studioModel === BEAR && this.room?.bear?.pose.lift > 0.5 ? "1" : undefined,
 					gate: this.room?.bed ? String(Number(this.railOpen)) : undefined,
 					legs: this.room?.keyboard ? String(Number(this.keyboard.legs)) : undefined,
 					stand: this.room?.keyboard ? String(Number(this.keyboard.stand)) : undefined,
